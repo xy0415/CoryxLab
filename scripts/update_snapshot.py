@@ -1,0 +1,191 @@
+"""CoryxLab snapshot updater.
+
+Fetches OKX public candles (no API key), computes strategy indicator
+values, and writes snapshot.json. Output contains indicator values only:
+no account amounts, quantities, or strategy parameters/thresholds.
+Run hourly by GitHub Actions; also runnable locally: python3 scripts/update_snapshot.py
+"""
+import json, math, urllib.request, datetime, pathlib
+
+UA = {"User-Agent": "Mozilla/5.0"}
+
+def fetch(bar, pages=1):
+    rows, after = [], None
+    for _ in range(pages):
+        url = f"https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar={bar}&limit=300"
+        if after:
+            url += f"&after={after}"
+        req = urllib.request.Request(url, headers=UA)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r)["data"]
+        if not data:
+            break
+        rows += data
+        after = data[-1][0]
+    return [x for x in rows if x[8] == "1"][::-1]  # closed candles, oldest first
+
+def mean(a): return sum(a) / len(a)
+def sd(a):  # sample std, matches pandas rolling std used by the strategies
+    m = mean(a); return math.sqrt(sum((x - m) ** 2 for x in a) / (len(a) - 1))
+def ema(a, n):
+    k = 2 / (n + 1); e = a[0]; out = []
+    for v in a:
+        e = v * k + e * (1 - k); out.append(e)
+    return out
+def wilder(a, n):
+    e = a[0]; out = []
+    for v in a:
+        e = v / n + e * (1 - 1 / n); out.append(e)
+    return out
+
+def main():
+    daily = fetch("1D", 1)
+    h1 = fetch("1H", 5)
+    dc = [float(x[4]) for x in daily]
+    last = dc[-1]
+    moms = [last / dc[-1 - n] - 1 for n in (14, 30, 60)]
+    votes = [1.0 if m > 0 else -1.0 for m in moms]
+    ens = mean(votes)
+    def er_at(i):
+        return abs(dc[i] - dc[i - 20]) / sum(abs(dc[j] - dc[j - 1]) for j in range(i - 19, i + 1))
+    def rv_at(i):
+        return sd([dc[j] / dc[j - 1] - 1 for j in range(i - 44, i + 1)]) * math.sqrt(365)
+    er, rv = er_at(len(dc) - 1), rv_at(len(dc) - 1)
+    base = ens if ens >= 0 else ens * 0.5
+    quality = 0.5 if er < 0.20 else 1.0
+    sizing = min(0.25 / rv, 1.25)
+    er_ind = {
+        "price": last, "votes": votes, "moms": moms, "ens": ens, "er": er, "rv": rv,
+        "target": base * quality * sizing,
+        "er_series": [round(er_at(len(dc) - 90 + i), 3) for i in range(90)],
+        "rv_series": [round(rv_at(len(dc) - 90 + i), 3) for i in range(90)],
+    }
+    c = [float(x[4]) for x in h1]
+    hi = [float(x[2]) for x in h1]; lo = [float(x[3]) for x in h1]
+    lc = c[-1]
+    m20, sd20 = mean(c[-20:]), sd(c[-20:])
+    pctb = (lc - (m20 - 2 * sd20)) / (4 * sd20)
+    ef, es = ema(c, 240), ema(c, 960)
+    tr = [hi[0] - lo[0]] + [max(hi[i] - lo[i], abs(hi[i] - c[i - 1]), abs(lo[i] - c[i - 1])) for i in range(1, len(c))]
+    atr_s = wilder(tr, 14)
+    upm = [0] + [max(hi[i] - hi[i - 1], 0) for i in range(1, len(c))]
+    dnm = [0] + [max(lo[i - 1] - lo[i], 0) for i in range(1, len(c))]
+    pdi = [100 * v / atr_s[i] for i, v in enumerate(wilder(upm, 14))]
+    mdi = [100 * v / atr_s[i] for i, v in enumerate(wilder(dnm, 14))]
+    dx = [100 * abs(pdi[i] - mdi[i]) / (pdi[i] + mdi[i] or 1) for i in range(len(c))]
+    adx_s = wilder(dx, 14)
+    h1_ind = {
+        "price": lc, "pctb": pctb, "ef_dist": lc / ef[-1] - 1, "es_dist": lc / es[-1] - 1,
+        "roc": lc / c[-13] - 1, "atr_pct": atr_s[-1] / lc,
+        "adx": adx_s[-1], "pdi": pdi[-1], "mdi": mdi[-1],
+        "adx_series": [round(v, 1) for v in adx_s[-168::4]],
+    }
+    out = {
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "source": "OKX public candles",
+        "er_ind": er_ind, "h1_ind": h1_ind,
+        "model": {"er": simulate_er(daily), "h1": simulate_h1(h1)},
+    }
+    path = pathlib.Path(__file__).resolve().parent.parent / "snapshot.json"
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    print("snapshot updated:", out["updated_at"], "ER", round(er, 3), "ADX", round(adx_s[-1], 1))
+
+
+# ---- Theoretical model portfolio (forward simulation, no account data) ----
+ER_START = "2026-12-16"          # daily strategy live start (Taipei date)
+H1_START_UTC = "2026-12-17T10:00:00+00:00"  # 1H strategy live start 18:00 Taipei
+COST = 0.0007                    # modeled cost per unit turnover / per side
+
+def simulate_er(daily):
+    dc = [float(x[4]) for x in daily]
+    dates = [datetime.datetime.fromtimestamp(int(x[0]) / 1000, datetime.timezone.utc)
+             .astimezone(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d")
+             for x in daily]
+    def er_at(i):
+        return abs(dc[i] - dc[i - 20]) / sum(abs(dc[j] - dc[j - 1]) for j in range(i - 19, i + 1))
+    def rv_at(i):
+        return sd([dc[j] / dc[j - 1] - 1 for j in range(i - 44, i + 1)]) * math.sqrt(365)
+    pos, equity, records = 0.0, 100.0, []
+    start_i = next(i for i, d in enumerate(dates) if d >= ER_START)
+    for i in range(start_i, len(dc)):
+        if i > start_i:  # return earned by position set at previous close
+            equity *= 1 + pos * (dc[i] / dc[i - 1] - 1)
+        moms = [dc[i] / dc[i - n] - 1 for n in (14, 30, 60)]
+        ens = mean([1.0 if m > 0 else -1.0 for m in moms])
+        base = ens if ens >= 0 else ens * 0.5
+        quality = 0.5 if er_at(i) < 0.20 else 1.0
+        target = base * quality * min(0.25 / rv_at(i), 1.25)
+        if abs(target - pos) >= 0.15:
+            equity *= 1 - abs(target - pos) * COST
+            records.append({"date": dates[i], "action": "調倉",
+                            "from_pct": round(pos * 100, 1), "to_pct": round(target * 100, 1),
+                            "price": dc[i]})
+            pos = target
+    return {"position_pct": round(pos * 100, 1), "equity_index": round(equity, 2),
+            "records": records, "since": ER_START}
+
+def simulate_h1(h1):
+    start = datetime.datetime.fromisoformat(H1_START_UTC).timestamp()
+    c = [float(x[4]) for x in h1]; o = [float(x[1]) for x in h1]
+    hi = [float(x[2]) for x in h1]; lo = [float(x[3]) for x in h1]
+    ts = [int(x[0]) / 1000 for x in h1]
+    ef, es = ema(c, 240), ema(c, 960)
+    tr = [hi[0] - lo[0]] + [max(hi[i] - lo[i], abs(hi[i] - c[i - 1]), abs(lo[i] - c[i - 1])) for i in range(1, len(c))]
+    atr_s = wilder(tr, 14)
+    upm = [0] + [max(hi[i] - hi[i - 1], 0) for i in range(1, len(c))]
+    dnm = [0] + [max(lo[i - 1] - lo[i], 0) for i in range(1, len(c))]
+    pdi = [100 * v / atr_s[i] for i, v in enumerate(wilder(upm, 14))]
+    mdi = [100 * v / atr_s[i] for i, v in enumerate(wilder(dnm, 14))]
+    adx_s = wilder([100 * abs(pdi[i] - mdi[i]) / (pdi[i] + mdi[i] or 1) for i in range(len(c))], 14)
+    equity, pos, records = 100.0, None, []
+    def fmt(t):
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc) \
+            .astimezone(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    for i in range(len(c)):
+        if ts[i] < start:
+            continue
+        if pos:  # exit checks on this bar
+            side, entry, sl, tp, entry_i, risk = pos
+            exit_price = reason = None
+            if side > 0:
+                if lo[i] <= sl: exit_price, reason = min(o[i], sl), "SL"
+                elif hi[i] >= tp: exit_price, reason = max(o[i], tp), "TP"
+            else:
+                if hi[i] >= sl: exit_price, reason = max(o[i], sl), "SL"
+                elif lo[i] <= tp: exit_price, reason = min(o[i], tp), "TP"
+            if exit_price is None and i - entry_i >= 72:
+                exit_price, reason = c[i], "TIME"
+            if exit_price is not None:
+                dist = abs(entry - sl)
+                r_net = side * (exit_price - entry) / dist - 2 * COST * entry / dist
+                equity *= 1 + r_net * risk
+                records.append({"entry_time": fmt(ts[entry_i]), "exit_time": fmt(ts[i]),
+                                "side": "多" if side > 0 else "空", "entry": round(entry, 1),
+                                "exit": round(exit_price, 1), "reason": reason,
+                                "r": round(r_net, 2), "pnl_pct": round(r_net * risk * 100, 2)})
+                pos = None
+                continue
+        if not pos and i + 1 < len(c):  # signal at close, entry next open (only if next bar exists)
+            m20, sd20 = mean(c[i - 19:i + 1]), sd(c[i - 19:i + 1])
+            roc = c[i] / c[i - 12] - 1
+            side = 0
+            if c[i] > m20 + 2 * sd20 and c[i] > ef[i] and c[i] > es[i] and roc > 0.01: side = 1
+            elif c[i] < m20 - 2 * sd20 and c[i] < ef[i] and c[i] < es[i] and roc < -0.01: side = -1
+            if side:
+                entry = o[i + 1]
+                dist = 3 * atr_s[i]
+                risk = 0.0045 if adx_s[i] <= 30 else 0.0090 if adx_s[i] <= 40 else 0.0160
+                pos = (side, entry, entry - side * dist, entry + side * 2 * dist, i + 1, risk)
+    open_pos = None
+    if pos:
+        side, entry, sl, tp, entry_i, risk = pos
+        dist = abs(entry - sl)
+        open_pos = {"side": "多" if side > 0 else "空", "entry_time": fmt(ts[entry_i]),
+                    "entry": round(entry, 1), "sl": round(sl, 1), "tp": round(tp, 1),
+                    "unrealized_r": round(side * (c[-1] - entry) / dist, 2),
+                    "risk_pct": round(risk * 100, 2)}
+    return {"position": open_pos, "equity_index": round(equity, 2),
+            "records": records, "since": "2026-12-17 18:00"}
+
+if __name__ == "__main__":
+    main()
