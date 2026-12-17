@@ -44,7 +44,7 @@ h1{font-size:30px;font-weight:600;letter-spacing:-.3px;margin-top:5px}
 .dark-btn{background:var(--dark);color:#fff;border:0;border-radius:999px;padding:10px 18px;font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap}
 .live-line{color:var(--muted);font-size:12px;margin:0 2px 14px}
 /* grid */
-.grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(300px,1fr);gap:16px;align-items:start}
+.grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(300px,1fr);gap:16px;align-items:stretch}
 @media(max-width:940px){.grid{grid-template-columns:1fr}}
 /* dark hero */
 .hero-dark{background:var(--dark);color:var(--dark-text);border-radius:18px;padding:24px;display:flex;gap:10px;overflow:hidden}
@@ -83,7 +83,7 @@ h1{font-size:30px;font-weight:600;letter-spacing:-.3px;margin-top:5px}
 .mini-row .grow small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag-pill{background:var(--card2);border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 /* side panel */
-.side{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:var(--shadow)}
+.side{height:100%;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px;box-shadow:var(--shadow)}
 .side-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .side h3{font-size:16px;font-weight:600}
 .toggle{display:flex;background:var(--card2);border-radius:999px;padding:3px}
@@ -97,7 +97,7 @@ h1{font-size:30px;font-weight:600;letter-spacing:-.3px;margin-top:5px}
 .pos-actions{display:flex;gap:9px;margin-top:14px}
 .pos-actions .dark-btn{padding:8px 16px;font-size:12.5px}
 .ghost-btn{background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 16px;font:inherit;font-size:12.5px;cursor:pointer}
-.side-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--card2);border-radius:14px;padding:16px;margin-top:14px}
+.side-stats{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:12px;background:var(--card2);border-radius:14px;padding:16px;margin-top:14px}
 .side-stats .label{font-size:10px;letter-spacing:1.2px;color:var(--muted);text-transform:uppercase}
 .side-stats .value{font-size:21px;font-weight:600;margin-top:5px;font-variant-numeric:tabular-nums}
 .side-stats .desc{color:var(--muted);font-size:11.5px;margin-top:3px}
@@ -186,13 +186,13 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   .mini-row .ic svg{width:13px;height:13px}
   .mini-row .grow small{font-size:10px}
   .tag-pill{font-size:10px;padding:2px 7px}
-  .side{padding:14px;border-radius:14px}
+  .side{height:100%;display:flex;flex-direction:column;padding:14px;border-radius:14px}
   .side h3{font-size:14px}.side .sub{font-size:11px;margin:4px 0 10px}
   .toggle button{font-size:11px;padding:5px 10px}
   .pos-card{padding:12px;border-radius:12px}
   .pos-card .pos-title{font-size:14.5px;margin:7px 0 4px}
   .pos-card p{font-size:11.5px}
-  .side-stats{padding:12px;gap:9px;margin-top:10px}
+  .side-stats{margin-top:auto;padding:12px;gap:9px;margin-top:10px}
   .side-stats .value{font-size:17px}
   .panel{padding:14px;border-radius:14px;margin-top:12px;overflow-x:auto}
   .panel h2{font-size:15px;margin-bottom:10px}
@@ -233,7 +233,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
 @keyframes cellIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
 .hero-dark,.card,.side,.panel{animation:fadeUp .55s ease both}
 .two-cards .card:nth-child(2){animation-delay:.08s}
-.side{animation-delay:.12s}
+.side{height:100%;display:flex;flex-direction:column;animation-delay:.12s}
 .orbit-spin{transform-origin:160px 160px;animation:spinSlow 90s linear infinite}
 .year-bars .bar-v{transform-origin:bottom;animation:growBar .8s cubic-bezier(.2,.8,.2,1) both}
 .heat td{animation:cellIn .4s ease both}
@@ -357,10 +357,10 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
         <section class="card" id="cardYearly"></section>
         <section class="card" id="cardIndicators"></section>
       </div>
-      <section class="panel" id="panel"></section>
     </div>
     <aside class="side" id="sidePanel"></aside>
   </div>
+  <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
   <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。</footer>
 </div>
