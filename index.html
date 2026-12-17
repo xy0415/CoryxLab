@@ -362,7 +362,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261217-2321</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261217-2323</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -376,7 +376,7 @@ const STRATS = {
   er:{id:"er",name:"BTC 效率比過濾動量",en:"ER-Filtered Momentum",tag:"日線 · 趨勢跟隨 · 多空雙向",icon:"gauge",color:"#2f6fd0",
     liveIndex:"100.0",liveChange:"+0.0%",position:"空倉",positionPct:"0%",status:"運行中",updated:"2026-12-17",nextCheck:"每日 00:17（台北）",
     period:"2020-07 – 2026-12",kpis:[["年化報酬 CAGR","32.1%"],["Sharpe 比率","1.69"],["最大回撤","-15.4%"],["回測總報酬","+503.9%"]],
-    stats:[["年化波動率","17.3%"],["平均曝險","24.5%"],["回測期間","2020-07 – 2026-12"],["交易標的","BTC 永續合約"]],
+    stats:[["年化波動率 Volatility","17.3%"],["平均曝險","24.5%"],["回測期間","2020-07 – 2026-12"],["交易標的","BTC 永續合約"]],
     concept:"日線級趨勢策略。以多個週期的動量方向判斷趨勢，並用趨勢品質指標過濾盤整期的假訊號；倉位大小由市場波動率決定，波動越大倉位越小。可做多也可做空，低頻調倉。"},
   h1:{id:"h1",name:"BTC 1H 趨勢突破",en:"1H Trend Breakout",tag:"小時線 · 趨勢突破 · 多空雙向",icon:"trending",color:"#e07b2a",
     liveIndex:"100.0",liveChange:"+0.0%",position:"空倉，等訊號",positionPct:"0%",status:"運行中",updated:"2026-12-17",nextCheck:"訊號觸發時自動執行",
@@ -423,7 +423,7 @@ function orbitSVG(s){
     }
     dots+=`<circle cx="160" cy="160" r="${r}" fill="none" stroke="#3d3d3d" stroke-width=".6" stroke-dasharray="2 5"/>`;
   });
-  const labels=s.id==="er"?["方向值","效率比","波動率"]:["ADX","突破位置","動量"];
+  const labels=s.id==="er"?["方向值 Direction","效率比 Efficiency Ratio","波動率"]:["ADX","突破位置 Breakout Position","動量"];
   return `<svg viewBox="0 0 320 320"><g class="orbit-spin">${dots}</g>
     <circle cx="160" cy="160" r="34" fill="#232323"/>
     <text x="160" y="157" text-anchor="middle" fill="#f2f2f2" font-size="17" font-weight="600">BTC</text>
@@ -436,34 +436,34 @@ function orbitSVG(s){
 function heroContent(s){
   if(s.id==="er"){const d=IND.er_ind;
     const dir=d.ens===1?"三票全多":d.ens===-1?"三票全空":"方向分歧";
-    return {label:"開單指標 · OKX 快照",head:`方向值 ${d.ens.toFixed(2)}，${dir}`,
+    return {label:"開單指標 · Order Indicators · OKX 快照",head:`方向值 ${d.ens.toFixed(2)}，${dir}`,
       desc:`效率比 ${d.er.toFixed(3)}，趨勢品質${d.er>=0.2?"高":"低"}；年化波動率 ${(d.rv*100).toFixed(1)}%，策略目標倉位 ${(d.target*100).toFixed(1)}%。`,
       pill:"理論模型",sub:"理論權益指數（起始 = 100）",
       legend:`<span><i style="background:#e5484d"></i>空方動量</span><span><i style="background:#ffffff"></i>效率比 ${d.er.toFixed(2)}</span><span><i style="background:#d4d4d4"></i>波動率 ${(d.rv*100).toFixed(0)}%</span>`};
   }
   const d=IND.h1_ind;
-  return {label:"開單指標 · OKX 快照",head:"訊號未觸發，等待突破",
+  return {label:"開單指標 · Order Indicators · OKX 快照",head:"訊號未觸發，等待突破",
     desc:`趨勢強度 ADX ${d.adx.toFixed(1)}，突破位置 %B ${d.pctb.toFixed(2)}；價格仍在趨勢均線下方，進場條件未同時成立。`,
     pill:"理論模型",sub:"理論權益指數（起始 = 100）",
     legend:`<span><i style="background:#ffffff"></i>ADX ${d.adx.toFixed(0)}</span><span><i style="background:#d4d4d4"></i>%B ${d.pctb.toFixed(2)}</span><span><i style="background:#e5484d"></i>動量 ${(d.roc*100).toFixed(1)}%</span>`};
 }
 function miniIndicators(s){
   const rows=s.id==="er"
-    ?[["compass","方向值","短 / 中 / 長期動量投票",IND.er_ind.ens.toFixed(2)],
-      ["gauge","效率比","趨勢品質",IND.er_ind.er.toFixed(3)],
-      ["wind","年化波動率","決定倉位大小",(IND.er_ind.rv*100).toFixed(1)+"%"],
-      ["activity","策略目標倉位","佔權益比例",(IND.er_ind.target*100).toFixed(1)+"%"]]
+    ?[["compass","方向值 Direction","短 / 中 / 長期動量投票",IND.er_ind.ens.toFixed(2)],
+      ["gauge","效率比 Efficiency Ratio","趨勢品質",IND.er_ind.er.toFixed(3)],
+      ["wind","年化波動率 Volatility","決定倉位大小",(IND.er_ind.rv*100).toFixed(1)+"%"],
+      ["activity","策略目標倉位 Target Position","佔權益比例",(IND.er_ind.target*100).toFixed(1)+"%"]]
     :[["gauge","趨勢強度 ADX","決定風險級距",IND.h1_ind.adx.toFixed(1)],
       ["crosshair","突破位置 %B","1 突破上軌、0 跌破下軌",IND.h1_ind.pctb.toFixed(2)],
       ["activity","短期動量 ROC","最近數小時漲跌幅",(IND.h1_ind.roc*100).toFixed(2)+"%"],
       ["wind","波動幅度 ATR","決定停損距離",(IND.h1_ind.atr_pct*100).toFixed(2)+"%"]];
-  return `<h3>開單指標</h3><div class="sub">OKX 快照正式值 · 每小時更新</div>`+
+  return `<h3>開單指標 · Order Indicators</h3><div class="sub">OKX 快照正式值 · 每小時更新</div>`+
     rows.map(([ic,l,d,v])=>`<div class="mini-row"><span class="ic">${icon(ic)}</span>
       <span class="grow">${l}<small>${d}</small></span><span class="tag-pill">${v}</span></div>`).join("");
 }
 function yearlyCard(s){
   const rows=DATA[s.id].yearly, max=Math.max(...rows.map(r=>Math.abs(r[1])));
-  return `<h3>年度回測報酬</h3><div class="sub">${s.period} · 含交易成本</div>
+  return `<h3>年度回測報酬 · Annual Returns</h3><div class="sub">${s.period} · 含交易成本</div>
     <div class="year-bars">${rows.map(([y,v],i)=>`<div class="col">
       <span class="val">${(v*100).toFixed(0)}%</span>
       <div class="bar-v ${v<0?'neg':(i>=rows.length-2?'hot':'')}" style="height:${Math.max(6,Math.abs(v)/max*74)}px"></div>
@@ -472,12 +472,12 @@ function yearlyCard(s){
 function sidePanel(s){
   const other=Object.values(STRATS).find(x=>x.id!==s.id);
   const rec=(window.MODEL&&MODEL[s.id].records)||[];
-  return `<div class="side-head"><h3>目前狀態</h3>
+  return `<div class="side-head"><h3>目前狀態 · Current Status</h3>
       <div class="toggle">${Object.values(STRATS).map(x=>
         `<button class="${x.id===current?'active':''}" onclick="selectStrat('${x.id}')">${x.id==="er"?"效率比動量":"1H 突破"}</button>`).join("")}</div></div>
     <div class="sub">理論模型持倉與紀錄，非實際帳戶</div>
     <div class="pos-card">
-      <div class="kicker"><span>理論持倉</span><span>${s.updated}</span></div>
+      <div class="kicker"><span>理論持倉 · Model Position</span><span>${s.updated}</span></div>
       <div class="pos-title">${s.position}</div>
       <p>${s.id==="er"?"倉位依方向值、趨勢品質與波動率決定，差距達門檻才調倉。":"進場需突破、趨勢方向與動量條件同時成立，出場採固定盈虧比。"}</p>
       <div class="pos-actions">
@@ -515,25 +515,25 @@ function gauge(frac){ // frac -1..1, center zero
 function gauge01(frac){return `<div class="gauge"><i style="left:0;width:${Math.max(0,Math.min(1,frac))*100}%"></i></div>`;}
 function indicatorsHTML(s){
   if(s.id==="er"){const d=IND.er_ind;
-    return `<div class="sec-title" style="margin-top:0">開單指標 · 目前數值</div><div class="ind-grid">
-    ${indCard("方向值 Direction",d.ens.toFixed(2),"短 / 中 / 長期動量投票平均，-1 全空、+1 全多",gauge(d.ens))}
-    ${indCard("效率比 Efficiency Ratio",d.er.toFixed(3),"趨勢品質：越接近 1 走勢越乾淨，越接近 0 越盤整",spark(d.er_series))}
-    ${indCard("年化波動率 Volatility",(d.rv*100).toFixed(1)+"%","波動越大，倉位自動縮小",spark(d.rv_series))}
+    return `<div class="sec-title" style="margin-top:0">開單指標 · Order Indicators · 目前數值</div><div class="ind-grid">
+    ${indCard("方向值 · Direction",d.ens.toFixed(2),"短 / 中 / 長期動量投票平均，-1 全空、+1 全多",gauge(d.ens))}
+    ${indCard("效率比 · Efficiency Ratio",d.er.toFixed(3),"趨勢品質：越接近 1 走勢越乾淨，越接近 0 越盤整",spark(d.er_series))}
+    ${indCard("年化波動率 · Volatility",(d.rv*100).toFixed(1)+"%","波動越大，倉位自動縮小",spark(d.rv_series))}
     ${indCard("短期動量",(d.moms[0]*100).toFixed(1)+"%","方向投票：空",gauge(Math.max(-1,d.moms[0]*2)))}
     ${indCard("中期動量",(d.moms[1]*100).toFixed(1)+"%","方向投票：空",gauge(Math.max(-1,d.moms[1]*2)))}
     ${indCard("長期動量",(d.moms[2]*100).toFixed(1)+"%","方向投票：空",gauge(Math.max(-1,d.moms[2]*2)))}
     ${indCard("趨勢品質","高","效率比處於有效區間，倉位不打折")}
-    ${indCard("策略目標倉位",(d.target*100).toFixed(1)+"%","負值為做空方向，佔權益比例",gauge(d.target))}
+    ${indCard("策略目標倉位 Target Position",(d.target*100).toFixed(1)+"%","負值為做空方向，佔權益比例",gauge(d.target))}
     ${indCard("BTC 日線收盤",Math.round(d.price).toLocaleString(),"幣安 BTCUSDT 日線收盤")}
     </div><div class="note">指標顯示目前數值，不公開觸發門檻與參數。目標倉位與目前持倉的差距未達調倉門檻時，維持原持倉。</div>`+flowDiagram(s);
   }
   const d=IND.h1_ind;
-  return `<div class="sec-title" style="margin-top:0">開單指標 · 目前數值</div><div class="ind-grid">
+  return `<div class="sec-title" style="margin-top:0">開單指標 · Order Indicators · 目前數值</div><div class="ind-grid">
   ${indCard("趨勢強度 ADX",d.adx.toFixed(1),"數值越高趨勢越強，倉位風險級距越高",spark(d.adx_series))}
   ${indCard("方向指標 +DI / -DI",d.pdi.toFixed(1)+" / "+d.mdi.toFixed(1),"+DI 高於 -DI，短線買方力道較強")}
   ${indCard("突破位置 %B",d.pctb.toFixed(2),"1 為突破上軌、0 為跌破下軌，目前在區間上緣內",gauge01(d.pctb))}
-  ${indCard("短期趨勢距離",(d.ef_dist*100).toFixed(1)+"%","價格相對短期趨勢均線的位置",gauge(Math.max(-1,Math.min(1,d.ef_dist*8))))}
-  ${indCard("長期趨勢距離",(d.es_dist*100).toFixed(1)+"%","價格相對長期趨勢均線的位置",gauge(Math.max(-1,Math.min(1,d.es_dist*3))))}
+  ${indCard("短期趨勢距離 Short Trend Distance",(d.ef_dist*100).toFixed(1)+"%","價格相對短期趨勢均線的位置",gauge(Math.max(-1,Math.min(1,d.ef_dist*8))))}
+  ${indCard("長期趨勢距離 Long Trend Distance",(d.es_dist*100).toFixed(1)+"%","價格相對長期趨勢均線的位置",gauge(Math.max(-1,Math.min(1,d.es_dist*3))))}
   ${indCard("短期動量 ROC",(d.roc*100).toFixed(2)+"%","最近數小時的漲跌幅",gauge(Math.max(-1,Math.min(1,d.roc*40))))}
   ${indCard("波動幅度 ATR",(d.atr_pct*100).toFixed(2)+"%","每小時平均波動，決定停損距離")}
   ${indCard("訊號狀態","未觸發","價格仍在趨勢均線下方，進場條件未同時成立")}
@@ -618,7 +618,7 @@ function deepBacktestHTML(s){
         <div class="note">波動率升高時，策略自動縮小倉位。</div></div>
       <div class="sub-card"><h5>風險指標</h5>${kvRows(
         s.id==="er"?[["最大回撤",s.kpis[2][1]],["Ulcer Index",d.ulcer],["單日 VaR 95%",(d.var95*100).toFixed(2)+"%"],
-          ["最佳單日","+"+(d.best_day*100).toFixed(2)+"%"],["最差單日",(d.worst_day*100).toFixed(2)+"%"],["年化波動率","17.3%"]]
+          ["最佳單日","+"+(d.best_day*100).toFixed(2)+"%"],["最差單日",(d.worst_day*100).toFixed(2)+"%"],["年化波動率 Volatility","17.3%"]]
         :[["最大回撤",s.kpis[2][1]],["Ulcer Index",d.ulcer],["平均持倉","約 34 小時"],["中位持倉","16 小時"],
           ["九成交易結束於","72 小時內"],["單筆最大風險","1.60% 權益"]])}</div>
     </div>
@@ -665,7 +665,7 @@ function deepBacktestHTML(s){
         ["平均月報酬",pct(m.avg)],["最佳月份",m.best[0]+" "+pct(m.best[1])],
         ["最差月份",m.worst[0]+" "+pct(m.worst[1])],["Gain-to-Pain",m.gain_to_pain]])}</div>
       <div class="sub-card"><h5>年度報酬</h5>${kvRows(d.yearly.map(y=>[y.year+" 年",pct(y.ret)]))}</div>
-      <div class="sub-card"><h5>解讀</h5><p class="body" style="font-size:13px">月報酬分佈顯示策略在趨勢明確的月份獲利集中，盤整月份以小幅虧損或持平為主。</p></div>
+      <div class="sub-card"><h5>解讀</h5><p class="body" style="font-size:13px">月報酬分佈 · Monthly Returns顯示策略在趨勢明確的月份獲利集中，盤整月份以小幅虧損或持平為主。</p></div>
     </div>`;
   }
   return `<div class="cat-nav">${cats.map(([id,label])=>
@@ -728,7 +728,7 @@ function flowDiagram(s){
   const nodes=s.id==="er"
     ?[["OKX 日線行情","公開 K 線"],["方向投票","多週期動量"],["趨勢品質","效率比過濾"],["波動率倉位","自動縮放"],["調倉","達門檻才動作"]]
     :[["OKX 小時行情","公開 K 線"],["趨勢確認","均線方向"],["突破進場","波動區間"],["固定盈虧比","停利 / 停損"],["逾時出場","持倉上限"]];
-  return `<div class="flow"><h5>策略訊號流向 · Signal Flow</h5><div class="flow-row">
+  return `<div class="flow"><h5>策略訊號流向 · Signal Flow · Signal Flow</h5><div class="flow-row">
     ${nodes.map(([t,d],i)=>`${i?'<span class="flow-arrow"></span>':''}<div class="flow-node">${t}<small>${d}</small></div>`).join("")}
     </div></div>`;
 }
@@ -742,8 +742,8 @@ function renderPanel(){
   const head=`<h2>${TABS.find(t=>t[0]===tab)[1]}</h2>`;
   if(tab==="overview"){
     el.innerHTML=kpiRow(s)+`<div class="two-cards" style="margin:0 0 14px">
-      <section class="card" style="box-shadow:none"><h3>月報酬分佈</h3><div class="sub">Monthly returns</div>${waffleChart(s)}</section>
-      <section class="card" style="box-shadow:none"><h3>${s.id==="h1"?"出場結構":"多空天數"}</h3><div class="sub">Composition</div>${donutChart(s)}</section>
+      <section class="card" style="box-shadow:none"><h3>月報酬分佈 · Monthly Returns</h3><div class="sub">Monthly returns</div>${waffleChart(s)}</section>
+      <section class="card" style="box-shadow:none"><h3>${s.id==="h1"?"出場結構":"多空天數 · Long / Short Days"}</h3><div class="sub">Composition</div>${donutChart(s)}</section>
     </div>`+indicatorsHTML(s)+`<div class="sec-title">回測權益曲線</div><div class="chart-box"><canvas id="chart"></canvas><div class="tooltip" id="tip"></div></div>
       <div class="note">回測權益曲線（起始 = 1，${s.period}，含交易成本）· 下方紅線為回撤 · 點按圖表看數值</div>`;
     animateChart();
@@ -821,8 +821,11 @@ function academicGallery(s){
     ["assets/chart2-rolling.png","Figure 2 · Rolling Metrics","滾動 Sharpe、波動率與報酬，檢視績效的時間穩定性。"],
     ["assets/chart3-monthly-yearly.png","Figure 3 · Monthly & Yearly Returns","月度與年度報酬分佈，辨識獲利集中與弱勢期間。"],
     ["assets/chart4-distribution.png","Figure 4 · Return Distribution & Metrics","日報酬分佈與風險指標，呈現尾部風險與報酬偏態。"]]
-  :[["assets/chart-h1-backtest.png","Figure 1 · 1H Trend Breakout Backtest","權益曲線與回撤總覽，935 筆交易的累計結果。"]];
-  return `<div class="sec-title">學術圖表 · Academic Figures</div>
+  :[["assets/h1-fig1-overview.png","Figure 1 · Strategy Overview","權益曲線、回撤與每筆交易 R 值總覽，935 筆交易。"],
+    ["assets/h1-fig2-rolling.png","Figure 2 · Rolling Metrics","滾動 Sharpe、報酬與波動率，檢視績效的時間穩定性。"],
+    ["assets/h1-fig3-monthly-yearly.png","Figure 3 · Monthly & Yearly Returns","月度與年度報酬分佈，辨識獲利集中與弱勢期間。"],
+    ["assets/h1-fig4-distribution.png","Figure 4 · Return Distribution & Trade Structure","R 值分佈、離場原因、風險分級與多空結構。"]];
+  return `<div class="sec-title">研究圖表 · Research Figures</div>
     <div class="academic-grid">${figs.map(([src,t,d])=>`<figure>
       <a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${t}" loading="lazy"></a>
       <figcaption><b>${t}</b><br>${d}（點圖放大）</figcaption></figure>`).join("")}</div>`;
@@ -847,7 +850,7 @@ function renderMain(){
   document.getElementById("cardYearly").innerHTML=yearlyCard(s);
   document.getElementById("cardIndicators").innerHTML=miniIndicators(s);
   document.getElementById("sidePanel").innerHTML=sidePanel(s);
-  document.getElementById("backtestSection").innerHTML="<h2>回測分析</h2>"+deepBacktestHTML(s)+academicGallery(s);
+  document.getElementById("backtestSection").innerHTML="<h2>回測分析 · Backtest Analysis</h2>"+deepBacktestHTML(s)+academicGallery(s);
   renderPanel();
 }
 function selectStrat(id){current=id;renderNav();renderMain();window.scrollTo({top:0,behavior:"smooth"});}
