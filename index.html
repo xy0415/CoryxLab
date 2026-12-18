@@ -382,6 +382,39 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   .orbit{flex-basis:88px;width:88px}
   .orbit svg{width:88px}
 }
+
+/* position dashboard */
+.posdash{border:1px solid var(--border);border-radius:16px;padding:20px;background:var(--card)}
+.posdash-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.posdash-sym{font-size:24px;font-weight:700;letter-spacing:.3px}
+.posdash-badge{border:1.5px solid var(--text);border-radius:8px;padding:4px 12px;font-size:13px;font-weight:600}
+.posdash-refresh{margin-left:auto}
+.posdash-pnl{font-size:42px;font-weight:700;margin:14px 0 2px;font-variant-numeric:tabular-nums}
+.posdash-pnl small{font-size:15px;color:var(--muted);font-weight:500}
+.posdash-hold{color:var(--muted);font-size:13px;margin-bottom:16px}
+.posdash-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 28px}
+.posdash-grid .label{color:var(--muted);font-size:12.5px;margin-bottom:3px}
+.posdash-grid .value{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.ladder{margin:26px 4px 6px}
+.ladder-track{position:relative;height:14px;border-radius:7px;
+  background:linear-gradient(90deg,#1a7f4b 0%,#9fd8b4 33%,#e5e5e5 50%,#f3b8b8 72%,#c0392b 100%)}
+.ladder-track.rev{background:linear-gradient(90deg,#c0392b 0%,#f3b8b8 28%,#e5e5e5 50%,#9fd8b4 67%,#1a7f4b 100%)}
+.ladder-entry{position:absolute;top:-5px;bottom:-5px;width:2.5px;background:var(--text);transform:translateX(-50%)}
+.ladder-cur{position:absolute;top:50%;width:20px;height:20px;background:var(--text);border:3px solid var(--card);
+  border-radius:5px;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 2px 8px rgba(0,0,0,.3);transition:left 1s ease}
+.ladder-cur-label{position:absolute;top:-34px;transform:translateX(-50%);background:var(--text);color:var(--bg);
+  font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap;transition:left 1s ease}
+.ladder-labels{position:relative;height:20px;margin-top:8px;font-size:12px;color:var(--muted)}
+.ladder-labels span{position:absolute;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ladder-labels span:first-child{transform:none}
+.ladder-labels span:last-child{transform:translateX(-100%)}
+@media(max-width:820px){
+  .posdash{padding:16px}
+  .posdash-sym{font-size:20px}
+  .posdash-pnl{font-size:34px}
+  .posdash-grid{gap:13px 18px}
+  .posdash-grid .value{font-size:17px}
+}
 </style>
 </head>
 <body>
@@ -427,7 +460,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261218-0855</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261219-0011</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -802,6 +835,96 @@ function segBar(frac,label){
     <div class="seg-bar">${Array.from({length:24},(_,i)=>`<i class="${i<frac*24?'on':''}"></i>`).join("")}</div>`;
 }
 
+
+function fmtPrice(v){return Math.round(v).toLocaleString();}
+function holdText(t0){
+  const ms=Date.now()-new Date(t0.replace(" ","T")+":00+08:00").getTime();
+  const mins=Math.max(0,Math.floor(ms/60000));
+  if(mins<60)return mins+" 分鐘";
+  if(mins<1440)return Math.floor(mins/60)+" 小時 "+(mins%60)+" 分";
+  return Math.floor(mins/1440)+" 天 "+Math.floor(mins%1440/60)+" 小時";
+}
+function positionDashboard(s){
+  const refresh=`<button class="ghost-btn posdash-refresh" onclick="loadLive()">立即更新</button>`;
+  if(s.id==="h1"){
+    const pos=window.MODEL&&window.MODEL.h1.position;
+    if(!pos)return `<div class="posdash"><div class="posdash-head">
+      <span class="posdash-sym">BTCUSDT.P</span><span class="posdash-badge">永續合約 · 空倉 · 理論模型</span>${refresh}</div>
+      <div class="posdash-pnl">等待訊號</div>
+      <div class="posdash-hold">現價 ${fmtPrice(IND.h1_ind.price)} · ADX ${IND.h1_ind.adx.toFixed(1)} · 突破位置 %B ${IND.h1_ind.pctb.toFixed(2)}</div>
+      <div class="note">趨勢確認與突破條件同時成立時自動進場，停利停損固定盈虧比，逾時自動出場。</div></div>`;
+    const price=IND.h1_ind.price, short=pos.side==="空";
+    const riskDist=Math.abs(pos.sl-pos.entry);
+    const rNow=(short?(pos.entry-price):(price-pos.entry))/riskDist;
+    const pnlPct=rNow*pos.risk_pct;
+    const lo=Math.min(pos.sl,pos.tp), hi=Math.max(pos.sl,pos.tp);
+    const pct=v=>((v-lo)/(hi-lo)*100).toFixed(1);
+    const curPct=Math.max(0,Math.min(100,pct(price)));
+    const expiry=new Date(new Date(pos.entry_time.replace(" ","T")+":00+08:00").getTime()+72*3600*1000);
+    const expiryText=`${expiry.getMonth()+1}/${expiry.getDate()} ${String(expiry.getHours()).padStart(2,"0")}:${String(expiry.getMinutes()).padStart(2,"0")}`;
+    const toSL=Math.abs(pos.sl-price)/price*100, toTP=Math.abs(price-pos.tp)/price*100;
+    return `<div class="posdash">
+      <div class="posdash-head"><span class="posdash-sym">BTCUSDT.P</span>
+        <span class="posdash-badge">永續合約 · ${pos.side}單 · 理論模型</span>${refresh}</div>
+      <div class="posdash-pnl ${pnlPct>=0?'up':'down'}">${pnlPct>=0?'+':''}${pnlPct.toFixed(2)}% <small>未實現 · ${rNow>=0?'+':''}${rNow.toFixed(2)}R</small></div>
+      <div class="posdash-hold">持單 ${holdText(pos.entry_time)} · 距停損 ${toSL.toFixed(2)}% · 距目標 ${toTP.toFixed(2)}%</div>
+      <div class="posdash-grid">
+        <div><div class="label">進場價 Entry</div><div class="value">${fmtPrice(pos.entry)}</div></div>
+        <div><div class="label">現價 Current</div><div class="value">${fmtPrice(price)}</div></div>
+        <div><div class="label">停損 Stop Loss</div><div class="value down">${fmtPrice(pos.sl)}</div></div>
+        <div><div class="label">目標 Take Profit</div><div class="value up">${fmtPrice(pos.tp)}</div></div>
+        <div><div class="label">單筆風險 Risk</div><div class="value">${pos.risk_pct}% 權益</div></div>
+        <div><div class="label">進場時間 Entry Time</div><div class="value">${pos.entry_time.slice(5)}</div></div>
+        <div><div class="label">到期自動平倉 Expiry</div><div class="value">${expiryText}</div></div>
+        <div><div class="label">狀態 Status</div><div class="value">持倉中 · 監控中</div></div>
+      </div>
+      <div class="ladder">
+        <div class="ladder-track ${short?'':'rev'}">
+          <span class="ladder-cur-label" style="left:${curPct}%">現價 ${fmtPrice(price)}</span>
+          <span class="ladder-entry" style="left:${pct(pos.entry)}%"></span>
+          <span class="ladder-cur" style="left:${curPct}%"></span>
+        </div>
+        <div class="ladder-labels">
+          <span style="left:0">${short?'目標':'停損'} ${fmtPrice(lo)}</span>
+          <span style="left:${pct(pos.entry)}%">進場 ${fmtPrice(pos.entry)}</span>
+          <span style="left:100%">${short?'停損':'目標'} ${fmtPrice(hi)}</span>
+        </div>
+      </div>
+      <div class="note">價格位置條：左至右為價格由低到高，菱形為現價，黑線為進場價。理論模型持倉，依策略邏輯以公開行情模擬，非實際帳戶持倉。現價每 5 分鐘自動刷新。</div>
+    </div>`;
+  }
+  const d=IND.er_ind, cur=window.MODEL?window.MODEL.er.position_pct:0, tgt=d.target*100;
+  const pct=v=>((Math.max(-50,Math.min(50,v))+50)).toFixed(1);
+  return `<div class="posdash">
+    <div class="posdash-head"><span class="posdash-sym">BTCUSDT.P</span>
+      <span class="posdash-badge">永續合約 · ${cur===0?'空倉':(cur>0?'多單':'空單')} · 理論模型</span>${refresh}</div>
+    <div class="posdash-pnl">${cur.toFixed(1)}% <small>目前倉位佔權益 · 目標 ${tgt.toFixed(1)}%</small></div>
+    <div class="posdash-hold">方向值 ${d.ens.toFixed(2)} · 效率比 ${d.er.toFixed(3)} · 年化波動率 ${(d.rv*100).toFixed(1)}%</div>
+    <div class="posdash-grid">
+      <div><div class="label">目前倉位 Position</div><div class="value">${cur.toFixed(1)}%</div></div>
+      <div><div class="label">策略目標倉位 Target</div><div class="value">${tgt.toFixed(1)}%</div></div>
+      <div><div class="label">BTC 日線收盤 Close</div><div class="value">${fmtPrice(d.price)}</div></div>
+      <div><div class="label">權益指數 Equity Index</div><div class="value">${s.liveIndex}</div></div>
+      <div><div class="label">下一次檢查 Next Check</div><div class="value" style="font-size:16px">${s.nextCheck}</div></div>
+      <div><div class="label">狀態 Status</div><div class="value">${s.status} · 監控中</div></div>
+    </div>
+    <div class="ladder">
+      <div class="ladder-track rev">
+        <span class="ladder-cur-label" style="left:${pct(cur)}%">目前 ${cur.toFixed(1)}%</span>
+        <span class="ladder-entry" style="left:${pct(tgt)}%"></span>
+        <span class="ladder-cur" style="left:${pct(cur)}%"></span>
+      </div>
+      <div class="ladder-labels">
+        <span style="left:0">空 -50%</span>
+        <span style="left:${pct(tgt)}%">目標 ${tgt.toFixed(1)}%</span>
+        <span style="left:50%">0%</span>
+        <span style="left:100%">多 +50%</span>
+      </div>
+    </div>
+    <div class="note">倉位位置條：菱形為目前倉位，黑線為策略目標倉位，差距達門檻才調倉。理論模型持倉，非實際帳戶持倉。指標每 5 分鐘自動刷新。</div>
+  </div>`;
+}
+
 function renderPanel(){
   const s=STRATS[current], el=document.getElementById("panel");
   const head=`<h2>${TABS.find(t=>t[0]===tab)[1]}</h2>`;
@@ -813,11 +936,7 @@ function renderPanel(){
       <div class="note">回測權益曲線（起始 = 1，${s.period}，含交易成本）· 下方紅線為回撤 · 點按圖表看數值</div>`;
     animateChart();
   }else if(tab==="position"){
-    el.innerHTML=head+`<div class="info-grid">
-      ${[["目前持倉",s.position],["倉位佔權益",s.positionPct],["實盤權益指數（起始 = 100）",s.liveIndex],
-         ["運行狀態",s.status],["下一次檢查",s.nextCheck],["數據更新",s.updated]]
-        .map(([l,v])=>`<div class="info"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("")}</div>
-      <div class="note">以上為理論模型持倉，依策略邏輯以公開行情模擬，非實際帳戶持倉。</div>`;
+    el.innerHTML=head+positionDashboard(s);
   }else if(tab==="records"){
     const rec=(window.MODEL&&MODEL[s.id].records)||[];
     if(!rec.length){el.innerHTML=head+`<div class="empty">理論模型自 ${s.id==="er"?"2026-12-16":"2026-12-17 18:00"} 起模擬<br>目前尚無進出場紀錄</div>
