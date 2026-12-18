@@ -397,11 +397,11 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   <div class="subhead">
     <div><div class="date" id="dateLine"></div><h1 id="title"></h1></div>
     <div class="sub-actions">
-      <span class="status-pill"><span class="dot"></span>理論模型運行中 · 每小時更新</span>
+      <span class="status-pill"><span class="dot"></span>理論模型運行中 · 即時計算</span>
       <button class="dark-btn" id="switchBtn"></button>
     </div>
   </div>
-  <div class="live-line" id="liveStatus">指標為 OKX 快照正式值，正在連接幣安公開行情做即時參考…</div>
+  <div class="live-line" id="liveStatus">正在連接 OKX 公開行情即時計算指標…</div>
   <div class="grid">
     <div>
       <section class="hero-dark">
@@ -427,7 +427,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261217-2345</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261218-0855</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -522,7 +522,7 @@ function miniIndicators(s){
       ["crosshair","突破位置 %B","1 突破上軌、0 跌破下軌",IND.h1_ind.pctb.toFixed(2)],
       ["activity","短期動量 ROC","最近數小時漲跌幅",(IND.h1_ind.roc*100).toFixed(2)+"%"],
       ["wind","波動幅度 ATR","決定停損距離",(IND.h1_ind.atr_pct*100).toFixed(2)+"%"]];
-  return `<h3>開單指標 · Order Indicators</h3><div class="sub">OKX 快照正式值 · 每小時更新</div>`+
+  return `<h3>開單指標 · Order Indicators</h3><div class="sub">OKX 即時計算 · 每 5 分鐘刷新</div>`+
     rows.map(([ic,l,d,v])=>`<div class="mini-row"><span class="ic">${icon(ic)}</span>
       <span class="grow">${l}<small>${d}</small></span><span class="tag-pill">${v}</span></div>`).join("");
 }
@@ -939,32 +939,37 @@ themeBtn.onclick=()=>applyTheme(document.documentElement.dataset.theme==="light"
 let saved="light"; try{saved=localStorage.getItem("coryxlab-theme-v2")||"light"}catch(e){}
 applyTheme(saved); renderNav(); renderMain();
 
-// ---- 即時數據：幣安公開行情（免 Key）+ 瀏覽器端計算 ----
+// ---- 即時數據：OKX 公開 K 線（免 Key）+ 瀏覽器端計算 ----
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const sd=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
 function emaSeries(a,n){const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k));}
-async function fetchKlines(interval,limit,endTime){
-  let url=`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=${limit}`;
-  if(endTime)url+=`&endTime=${endTime}`;
-  const r=await fetch(url); if(!r.ok)throw new Error(r.status);
-  const rows=await r.json(), now=Date.now();
-  return rows.filter(x=>x[6]<now).map(x=>({t:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));
+async function fetchOKX(bar,pages){
+  let rows=[],after=null;
+  for(let i=0;i<pages;i++){
+    let url=`https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=${bar}&limit=300`;
+    if(after)url+=`&after=${after}`;
+    const r=await fetch(url); if(!r.ok)throw new Error(r.status);
+    const data=(await r.json()).data; if(!data||!data.length)break;
+    rows=rows.concat(data); after=data[data.length-1][0];
+  }
+  return rows.filter(x=>x[8]==="1").reverse()
+    .map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));
 }
 async function loadLive(){
   try{
-    const daily=await fetchKlines("1d",300);
-    let h1b=await fetchKlines("1h",1000);
-    let h1a=await fetchKlines("1h",1000,h1b[0].t-1);
-    const h1=h1a.concat(h1b);
-    // 日線策略指標
+    const daily=await fetchOKX("1D",1);
+    const h1=await fetchOKX("1H",5);
+    // 日線策略指標（與快照腳本相同算法）
     const dc=daily.map(x=>x.c), last=dc[dc.length-1];
     const moms=[14,30,60].map(n=>last/dc[dc.length-1-n]-1);
-    const votes=moms.map(m=>Math.sign(m)), ens=mean(votes);
+    const votes=moms.map(m=>m>0?1:-1), ens=mean(votes);
     const erAt=i=>{let s=0;for(let j=i-19;j<=i;j++)s+=Math.abs(dc[j]-dc[j-1]);return Math.abs(dc[i]-dc[i-20])/s;};
     const rvAt=i=>{const r=[];for(let j=i-44;j<=i;j++)r.push(dc[j]/dc[j-1]-1);return sd(r)*Math.sqrt(365);};
     const er=erAt(dc.length-1), rv=rvAt(dc.length-1);
     const base=ens>=0?ens:ens*0.5, quality=er<0.20?0.5:1, sizing=Math.min(0.25/rv,1.25);
-    const binanceER=er;
+    IND.er_ind={price:last,votes,moms,ens,er,rv,target:base*quality*sizing,
+      er_series:Array.from({length:90},(_,i)=>+erAt(dc.length-90+i).toFixed(3)),
+      rv_series:Array.from({length:90},(_,i)=>+rvAt(dc.length-90+i).toFixed(3))};
     // 1H 策略指標
     const c=h1.map(x=>x.c), lc=c[c.length-1];
     const m20=mean(c.slice(-20)), sd20=sd(c.slice(-20));
@@ -977,13 +982,17 @@ async function loadLive(){
     const pdiS=wilder(upm,14).map((v,i)=>100*v/atrS[i]), mdiS=wilder(dnm,14).map((v,i)=>100*v/atrS[i]);
     const dx=pdiS.map((v,i)=>100*Math.abs(v-mdiS[i])/(v+mdiS[i]||1));
     const adxS=wilder(dx,14);
-    const binanceADX=adxS[adxS.length-1], binancePrice=lc;
+    IND.h1_ind={price:lc,pctb,ef_dist:lc/ef[ef.length-1]-1,es_dist:lc/es[es.length-1]-1,
+      roc:lc/c[c.length-13]-1,atr_pct:atrS[atrS.length-1]/lc,
+      adx:adxS[adxS.length-1],pdi:pdiS[pdiS.length-1],mdi:mdiS[mdiS.length-1],
+      adx_series:adxS.slice(-168).filter((_,i)=>i%4===0).map(v=>+v.toFixed(1))};
     const now=new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"});
+    document.getElementById("livePill").textContent="BTC "+Math.round(lc).toLocaleString();
     document.getElementById("liveStatus").textContent=
-      document.getElementById("livePill").textContent="BTC "+Math.round(binancePrice).toLocaleString();
-      `● 幣安即時參考：BTC ${Math.round(binancePrice).toLocaleString()} · 效率比 ${binanceER.toFixed(3)} · ADX ${binanceADX.toFixed(1)} · 更新於 ${now}（正式值以 OKX 快照為準）`;
+      `● OKX 即時計算：BTC ${Math.round(lc).toLocaleString()} · 效率比 ${er.toFixed(3)} · ADX ${adxS[adxS.length-1].toFixed(1)} · 更新於 ${now}，每 5 分鐘自動刷新`;
+    renderMain();
   }catch(e){
-    document.getElementById("liveStatus").textContent="幣安即時參考連接失敗，指標顯示 OKX 快照正式值。";
+    document.getElementById("liveStatus").textContent="OKX 即時連接失敗，指標顯示最近一次快照值。";
   }
 }
 
