@@ -488,7 +488,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261219-0018</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261220-1221</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -1102,6 +1102,95 @@ async function fetchOKX(bar,pages){
   return rows.filter(x=>x[8]==="1").reverse()
     .map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));
 }
+
+function simulateER(daily){
+  const dc=daily.map(x=>x.c);
+  const dates=daily.map(x=>new Date(x.t+8*3600*1000).toISOString().slice(0,10));
+  const erAt=i=>{let s=0;for(let j=i-19;j<=i;j++)s+=Math.abs(dc[j]-dc[j-1]);return Math.abs(dc[i]-dc[i-20])/s;};
+  const rvAt=i=>{const r=[];for(let j=i-44;j<=i;j++)r.push(dc[j]/dc[j-1]-1);return sd(r)*Math.sqrt(365);};
+  let pos=0,equity=100;const records=[];
+  const startI=dates.findIndex(d=>d>="2026-12-16");
+  for(let i=startI;i<dc.length;i++){
+    if(i>startI)equity*=1+pos*(dc[i]/dc[i-1]-1);
+    const moms=[14,30,60].map(n=>dc[i]/dc[i-n]-1);
+    const ens=mean(moms.map(m=>m>0?1:-1));
+    const base=ens>=0?ens:ens*0.5, quality=erAt(i)<0.20?0.5:1;
+    const target=base*quality*Math.min(0.25/rvAt(i),1.25);
+    if(Math.abs(target-pos)>=0.15){
+      equity*=1-Math.abs(target-pos)*0.0007;
+      records.push({date:dates[i],action:"調倉",from_pct:+(pos*100).toFixed(1),to_pct:+(target*100).toFixed(1),price:dc[i]});
+      pos=target;
+    }
+  }
+  return {position_pct:+(pos*100).toFixed(1),equity_index:+equity.toFixed(2),records,since:"2026-12-16"};
+}
+function simulateH1(h1){
+  const start=Date.UTC(2026,11,17,10,0)/1000;
+  const c=h1.map(x=>x.c),o=h1.map(x=>x.o),hi=h1.map(x=>x.h),lo=h1.map(x=>x.l),ts=h1.map(x=>x.t/1000);
+  const ef=emaSeries(c,240),es=emaSeries(c,960);
+  const tr=h1.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1]),Math.abs(x.l-c[i-1])):x.h-x.l);
+  const wilder=(a,n)=>{let e=a[0];return a.map(v=>e=v/n+e*(1-1/n));};
+  const atrS=wilder(tr,14);
+  const upm=h1.map((x,i)=>i?Math.max(x.h-h1[i-1].h,0):0),dnm=h1.map((x,i)=>i?Math.max(h1[i-1].l-x.l,0):0);
+  const pdi=wilder(upm,14).map((v,i)=>100*v/atrS[i]),mdi=wilder(dnm,14).map((v,i)=>100*v/atrS[i]);
+  const adxS=wilder(pdi.map((v,i)=>100*Math.abs(v-mdi[i])/(v+mdi[i]||1)),14);
+  const fmt=t=>new Date(t*1000+8*3600*1000).toISOString().slice(0,16).replace("T"," ");
+  let equity=100,pos=null;const records=[];
+  for(let i=0;i<c.length;i++){
+    if(ts[i]<start)continue;
+    if(pos){
+      const [side,entry,sl,tp,entryI,risk]=pos;
+      let exitPrice=null,reason=null;
+      if(side>0){if(lo[i]<=sl){exitPrice=Math.min(o[i],sl);reason="SL";}
+        else if(hi[i]>=tp){exitPrice=Math.max(o[i],tp);reason="TP";}}
+      else{if(hi[i]>=sl){exitPrice=Math.max(o[i],sl);reason="SL";}
+        else if(lo[i]<=tp){exitPrice=Math.min(o[i],tp);reason="TP";}}
+      if(exitPrice===null&&i-entryI>=72){exitPrice=c[i];reason="TIME";}
+      if(exitPrice!==null){
+        const dist=Math.abs(entry-sl);
+        const rNet=side*(exitPrice-entry)/dist-2*0.0007*entry/dist;
+        equity*=1+rNet*risk;
+        records.push({entry_time:fmt(ts[entryI]),exit_time:fmt(ts[i]),side:side>0?"多":"空",
+          entry:+entry.toFixed(1),exit:+exitPrice.toFixed(1),reason,r:+rNet.toFixed(2),
+          pnl_pct:+(rNet*risk*100).toFixed(2)});
+        pos=null;continue;
+      }
+    }
+    if(!pos&&i+1<c.length){
+      const seg=c.slice(i-19,i+1),m20=mean(seg),sd20=sd(seg),roc=c[i]/c[i-12]-1;
+      let side=0;
+      if(c[i]>m20+2*sd20&&c[i]>ef[i]&&c[i]>es[i]&&roc>0.01)side=1;
+      else if(c[i]<m20-2*sd20&&c[i]<ef[i]&&c[i]<es[i]&&roc<-0.01)side=-1;
+      if(side){
+        const entry=o[i+1],dist=3*atrS[i];
+        const risk=adxS[i]<=30?0.0045:adxS[i]<=40?0.0090:0.0160;
+        pos=[side,entry,entry-side*dist,entry+side*2*dist,i+1,risk];
+      }
+    }
+  }
+  let openPos=null;
+  if(pos){
+    const [side,entry,sl,tp,entryI,risk]=pos,dist=Math.abs(entry-sl);
+    openPos={side:side>0?"多":"空",entry_time:fmt(ts[entryI]),entry:+entry.toFixed(1),
+      sl:+sl.toFixed(1),tp:+tp.toFixed(1),
+      unrealized_r:+(side*(c[c.length-1]-entry)/dist).toFixed(2),risk_pct:+(risk*100).toFixed(2)};
+  }
+  return {position:openPos,equity_index:+equity.toFixed(2),records,since:"2026-12-17 18:00"};
+}
+function applyModel(model){
+  window.MODEL=model;
+  const upd=new Date().toISOString().slice(0,10);
+  STRATS.er.liveIndex=model.er.equity_index.toFixed(1);
+  STRATS.er.positionPct=model.er.position_pct+"%";
+  STRATS.er.position=model.er.position_pct===0?"理論空倉":(model.er.position_pct>0?"理論多單 ":"理論空單 ")+Math.abs(model.er.position_pct)+"%";
+  STRATS.er.updated=upd;
+  STRATS.h1.liveIndex=model.h1.equity_index.toFixed(1);
+  const op=model.h1.position;
+  STRATS.h1.position=op?`理論${op.side}單 @ ${op.entry.toLocaleString()}`:"理論空倉，等訊號";
+  STRATS.h1.positionPct=op?("風險 "+op.risk_pct+"%"):"0%";
+  STRATS.h1.updated=upd;
+}
+
 async function loadLive(){
   try{
     const daily=await fetchOKX("1D",1);
@@ -1133,6 +1222,7 @@ async function loadLive(){
       roc:lc/c[c.length-13]-1,atr_pct:atrS[atrS.length-1]/lc,
       adx:adxS[adxS.length-1],pdi:pdiS[pdiS.length-1],mdi:mdiS[mdiS.length-1],
       adx_series:adxS.slice(-168).filter((_,i)=>i%4===0).map(v=>+v.toFixed(1))};
+    applyModel({er:simulateER(daily),h1:simulateH1(h1)});
     const now=new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"});
     document.getElementById("livePill").textContent="BTC "+Math.round(lc).toLocaleString();
     document.getElementById("liveStatus").textContent=
