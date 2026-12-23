@@ -215,7 +215,7 @@ def simulate_h1(h1):
 #    "last": latest price, "updated": epoch ms of that symbol's data}
 # Candles are closed bars only, oldest first, at most PULSE_MAX_CANDLES.
 PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時；貴金屬 XAU/XAG/XPT/XPD 由網站即時抓 OKX 現貨指數永續，銅 HG 為 Yahoo HG=F 期貨快照）"
-PULSE_MAX_CANDLES = 1000
+PULSE_MAX_CANDLES = 700  # verified: open positions identical vs 1000, smaller download
 PULSE_MIN_CANDLES = 100  # fewer than this counts as a failed fetch
 YAHOO_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                            "AppleWebKit/537.36 (KHTML, like Gecko) "
