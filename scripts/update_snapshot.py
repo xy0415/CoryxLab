@@ -3,9 +3,14 @@
 Fetches OKX public candles (no API key), computes strategy indicator
 values, and writes snapshot.json. Output contains indicator values only:
 no account amounts, quantities, or strategy parameters/thresholds.
+Also fetches Yahoo Finance 1H candles for the Intraday Pulse symbols
+(stock / fx / metal / bench) into the "pulse" key of the same file, so
+the hourly workflow only has to commit snapshot.json. Pulse fetching is
+fail-safe per symbol: a failed symbol keeps its previous snapshot entry,
+and a Yahoo outage never blocks the OKX part from being written.
 Run hourly by GitHub Actions; also runnable locally: python3 scripts/update_snapshot.py
 """
-import json, math, urllib.request, datetime, pathlib
+import json, math, os, time, urllib.error, urllib.parse, urllib.request, datetime, pathlib
 
 UA = {"User-Agent": "Mozilla/5.0"}
 
@@ -80,15 +85,31 @@ def main():
         "adx": adx_s[-1], "pdi": pdi[-1], "mdi": mdi[-1],
         "adx_series": [round(v, 1) for v in adx_s[-168::4]],
     }
+    path = pathlib.Path(__file__).resolve().parent.parent / "snapshot.json"
+    old = {}
+    try:
+        old = json.loads(path.read_text())
+    except Exception:
+        old = {}
+    try:
+        pulse = build_pulse(old.get("pulse"))
+    except Exception as e:  # Yahoo trouble must never block the OKX snapshot
+        print("pulse: unexpected failure, keeping previous pulse data:", e)
+        pulse = old.get("pulse") or empty_pulse()
     out = {
         "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source": "OKX public candles",
         "er_ind": er_ind, "h1_ind": h1_ind,
         "model": {"er": simulate_er(daily), "h1": simulate_h1(h1)},
+        "pulse": pulse,
     }
-    path = pathlib.Path(__file__).resolve().parent.parent / "snapshot.json"
-    path.write_text(json.dumps(out, ensure_ascii=False, indent=1))
-    print("snapshot updated:", out["updated_at"], "ER", round(er, 3), "ADX", round(adx_s[-1], 1))
+    # Compact separators: pulse holds ~45k candles, indenting would
+    # multiply the file size several times over.
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    os.replace(tmp, path)
+    print("snapshot updated:", out["updated_at"], "ER", round(er, 3), "ADX", round(adx_s[-1], 1),
+          "size", path.stat().st_size, "bytes")
 
 
 # ---- Theoretical model portfolio (forward simulation, no account data) ----
@@ -186,6 +207,130 @@ def simulate_h1(h1):
                     "risk_pct": round(risk * 100, 2)}
     return {"position": open_pos, "equity_index": round(equity, 2),
             "records": records, "since": "2026-12-17 18:00"}
+
+# ---- Intraday Pulse: Yahoo Finance 1H candles (stock / fx / metal) ----
+# Website contract: pulse.symbols.<category>.<key> =
+#   {"name": str, "candles": [[ts_ms, open, high, low, close, vol], ...],
+#    "last": latest price, "updated": epoch ms of that symbol's data}
+# Candles are closed bars only, oldest first, at most PULSE_MAX_CANDLES.
+PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時）"
+PULSE_MAX_CANDLES = 1000
+PULSE_MIN_CANDLES = 100  # fewer than this counts as a failed fetch
+YAHOO_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json"}
+# (key, Yahoo symbol, display name, price decimals)
+PULSE_CATEGORIES = [
+    ("stock", [(s, s, s, 4) for s in (
+        "SPY QQQ DIA IWM NVDA TSLA AAPL MSFT AMZN META GOOGL AMD AVGO "
+        "COST NFLX PLTR COIN MSTR MU CRM ORCL JPM V MA UNH").split()]),
+    ("fx", [(s, s + "=X", s, 6) for s in (
+        "EURUSD GBPUSD USDJPY AUDUSD USDCAD USDCHF NZDUSD EURGBP "
+        "EURJPY GBPJPY AUDJPY CADJPY CHFJPY EURAUD").split()]),
+    ("metal", [("XAU", "GC=F", "黃金 XAU", 4),
+               ("XAG", "SI=F", "白銀 XAG", 4),
+               ("XPT", "PL=F", "鉑金 XPT", 4),
+               ("XPD", "PA=F", "鈀金 XPD", 4),
+               ("HG", "HG=F", "銅 HG", 4)]),
+    ("bench", [("DXY", "DX-Y.NYB", "美元指數 DXY", 4)]),
+]
+
+def empty_pulse():
+    return {"updated": 0, "source": PULSE_SOURCE,
+            "symbols": {cat: {} for cat, _ in PULSE_CATEGORIES}}
+
+def fetch_yahoo_chart(yahoo_symbol):
+    """One retry (on the alternate Yahoo host) after a short wait."""
+    path = urllib.parse.quote(yahoo_symbol, safe="")
+    last_err = None
+    for attempt, host in enumerate(("query1.finance.yahoo.com",
+                                    "query2.finance.yahoo.com")):
+        url = (f"https://{host}/v8/finance/chart/{path}"
+               "?range=1y&interval=60m&includePrePost=false")
+        try:
+            req = urllib.request.Request(url, headers=YAHOO_UA)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.load(r)
+            chart = data.get("chart") or {}
+            if chart.get("error") or not chart.get("result"):
+                raise ValueError(f"Yahoo error payload: {chart.get('error')}")
+            return chart["result"][0]
+        except Exception as e:
+            last_err = e
+            if attempt == 0:
+                wait = 5.0 if isinstance(e, urllib.error.HTTPError) and e.code == 429 else 2.0
+                time.sleep(wait)
+    raise last_err
+
+def pulse_entry(key, yahoo_symbol, name, digits):
+    result = fetch_yahoo_chart(yahoo_symbol)
+    meta = result.get("meta") or {}
+    ts_list = result.get("timestamp") or []
+    quote = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+    rows = []
+    for i, ts in enumerate(ts_list):
+        o, h, l, c = (quote.get(k, [None] * len(ts_list))[i]
+                      for k in ("open", "high", "low", "close"))
+        if ts is None or None in (o, h, l, c):
+            continue
+        v = quote.get("volume", [None] * len(ts_list))[i]
+        rows.append([int(ts), float(o), float(h), float(l), float(c),
+                     int(round(v)) if v else 0])
+    if not rows:
+        raise ValueError("no candles returned")
+    last_price = meta.get("regularMarketPrice") or rows[-1][4]
+    updated_ms = int(meta["regularMarketTime"]) * 1000 if meta.get("regularMarketTime") \
+        else rows[-1][0] * 1000
+    # Yahoo appends a flat snapshot bar (o=h=l=c=last price, vol 0) whose
+    # timestamp is the last-trade time, off the hourly grid; drop it.
+    if len(rows) >= 2:
+        t, o, h, l, c, v = rows[-1]
+        if o == h == l == c and v == 0 and t - rows[-2][0] != 3600:
+            rows.pop()
+    # Keep closed bars only: a bar starting within the last hour is the
+    # in-progress bar (conservative for US stocks, whose final bar of the
+    # day is 30 minutes; it is kept once a full hour has passed).
+    now_s = time.time()
+    rows = [r for r in rows if r[0] + 3600 <= now_s]
+    # Dedupe by timestamp, oldest first, keep the most recent bars.
+    rows = sorted({r[0]: r for r in rows}.values())[-PULSE_MAX_CANDLES:]
+    if len(rows) < PULSE_MIN_CANDLES:
+        raise ValueError(f"only {len(rows)} closed candles")
+    candles = [[t * 1000, round(o, digits), round(h, digits),
+                round(l, digits), round(c, digits), v]
+               for t, o, h, l, c, v in rows]
+    return {"name": name, "candles": candles,
+            "last": round(float(last_price), digits), "updated": updated_ms}
+
+def build_pulse(old_pulse):
+    old_symbols = (old_pulse or {}).get("symbols") or {}
+    # Test hook: CORYXLAB_PULSE_FORCE_FAIL=SPY,XAU forces those symbols to
+    # fail, to verify the keep-previous-entry behaviour.
+    force_fail = {s.strip() for s in
+                  os.environ.get("CORYXLAB_PULSE_FORCE_FAIL", "").split(",") if s.strip()}
+    symbols, succeeded, failures = {}, 0, []
+    for cat, items in PULSE_CATEGORIES:
+        symbols[cat] = {}
+        for key, yahoo_symbol, name, digits in items:
+            try:
+                if key in force_fail or yahoo_symbol in force_fail:
+                    raise RuntimeError("forced failure (CORYXLAB_PULSE_FORCE_FAIL)")
+                symbols[cat][key] = pulse_entry(key, yahoo_symbol, name, digits)
+                succeeded += 1
+            except Exception as e:
+                failures.append(f"{cat}/{key}: {e}")
+                old_entry = (old_symbols.get(cat) or {}).get(key)
+                if old_entry:
+                    symbols[cat][key] = old_entry
+            time.sleep(0.35)  # stay polite; Yahoo rate-limits bursts (429)
+    for f in failures:
+        print("pulse fetch failed, kept previous entry if any:", f)
+    print(f"pulse: {succeeded} symbols updated, {len(failures)} failed")
+    if succeeded == 0 and old_pulse:
+        return old_pulse  # pulse.updated keeps its old value
+    return {"updated": int(time.time() * 1000) if succeeded else 0,
+            "source": PULSE_SOURCE, "symbols": symbols}
 
 if __name__ == "__main__":
     main()
