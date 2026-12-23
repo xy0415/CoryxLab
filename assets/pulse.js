@@ -1,7 +1,9 @@
 /* 日內脈衝 Intraday Pulse 1RR — CoryxLab 第三套策略
    1H 基準訊號、四類預設、固定 1RR、持單上限 24h。
-   加密貨幣：瀏覽器即時抓 OKX 公開 1H K 線計算。
-   股票/外匯/貴金屬：讀 snapshot.json 的 pulse 快照（Yahoo 1H，排程更新）。
+   加密貨幣與貴金屬（XAU/XAG/XPT/XPD）：瀏覽器即時抓 OKX 公開 1H K 線計算
+   （貴金屬為 OKX 現貨指數永續，與現貨報價對齊；Yahoo 現貨代號無資料）。
+   股票/外匯/銅 HG：讀 snapshot.json 的 pulse 快照（Yahoo 1H，排程更新；
+   銅為 HG=F 期貨）。
    所有持倉皆為公開數據計算的理論模型，非實際帳戶。 */
 "use strict";
 
@@ -24,6 +26,8 @@ const PULSE_PRESETS = {
   stock: {sess:[15,21],thr:7, mult:1.5,er:0.10,roc:0.003, plays:"A", adx_min:25,dev_max:2.5,vol_min:1.2}
 };
 const PULSE_FX_FLIP = ["EURUSD","GBPUSD","AUDUSD","NZDUSD"];
+const PULSE_METAL_OKX = ["XAU","XAG","XPT","XPD"];  // OKX spot-index perps, live
+const PULSE_METAL_SNAP = ["HG"];                    // Yahoo futures snapshot
 
 /* ---------- 引擎（與 Python engine.py 1H 版對照） ---------- */
 function pulseEma(a,n){const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k));}
@@ -202,7 +206,7 @@ async function pulseLoad(){
   if(PULSE.loading)return; PULSE.loading=true; PULSE.errors=[];
   try{
     const [cryptoRes,tickers,snap]=await Promise.all([
-      pulsePool(PULSE_SYMBOLS.crypto,6,async sym=>({sym,candles:await pulseFetchOKX(sym)})),
+      pulsePool(PULSE_SYMBOLS.crypto.concat(PULSE_METAL_OKX),6,async sym=>({sym,candles:await pulseFetchOKX(sym)})),
       fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP").then(r=>r.json()).catch(()=>null),
       fetch("snapshot.json?t="+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
@@ -211,7 +215,7 @@ async function pulseLoad(){
     const rows=[],open=[],closed=[];
     const cryptoCandles={};
     for(const r of cryptoRes){
-      if(r.error||!r.candles||r.candles.length<450){PULSE.errors.push("加密 "+(r.sym||"")+" 載入失敗");continue;}
+      if(r.error||!r.candles||r.candles.length<450){if(!PULSE_METAL_OKX.includes(r.sym))PULSE.errors.push("加密 "+(r.sym||"")+" 載入失敗");continue;}
       cryptoCandles[r.sym]=r.candles;
     }
     const benchCrypto=cryptoCandles["BTC"];
@@ -227,16 +231,30 @@ async function pulseLoad(){
       if(sim.openPos)open.push(Object.assign({},sim.openPos,{last,source:"OKX 即時"}));
       closed.push(...sim.trades);
     }
+    const benchMetal=cryptoCandles["XAU"];
+    for(const sym of PULSE_METAL_OKX){
+      const candles=cryptoCandles[sym];
+      if(!candles){PULSE.errors.push("貴金屬 "+sym+" 載入失敗");continue;}
+      const sim=pulseSimulate(candles,"metal",sym,benchMetal,720);
+      const tk=tickMap[sym+"-USDT-SWAP"];
+      const last=tk?+tk.last:sim.lastClose;
+      const chg24=tk&&+tk.open24h>0?last/+tk.open24h-1:null;
+      rows.push({cls:"metal",sym,last,chg24,scoreL:sim.scoreL,scoreS:sim.scoreS,
+        regime:sim.regime,state:sim.openPos?(sim.openPos.side>0?"持倉多":"持倉空"):(sim.pending?"訊號待進場":"等待訊號"),
+        updated:sim.lastTime,source:"OKX 即時"});
+      if(sim.openPos)open.push(Object.assign({},sim.openPos,{last,source:"OKX 即時"}));
+      closed.push(...sim.trades);
+    }
     PULSE.cryptoAt=Date.now();
     const pulseSnap=snap&&snap.pulse;
     if(pulseSnap&&pulseSnap.symbols){
       PULSE.snapAt=pulseSnap.updated; PULSE.snapSource=pulseSnap.source||"";
       const benchByCls={stock:pulseSnap.symbols.stock&&pulseSnap.symbols.stock.SPY&&pulseSnap.symbols.stock.SPY.candles,
-        metal:pulseSnap.symbols.metal&&pulseSnap.symbols.metal.XAU&&pulseSnap.symbols.metal.XAU.candles,
+        metal:benchMetal,
         fx:pulseSnap.symbols.bench&&pulseSnap.symbols.bench.DXY&&pulseSnap.symbols.bench.DXY.candles};
       for(const cls of ["stock","fx","metal"]){
         const group=pulseSnap.symbols[cls]||{};
-        for(const sym of PULSE_SYMBOLS[cls]){
+        for(const sym of (cls==="metal"?PULSE_METAL_SNAP:PULSE_SYMBOLS[cls])){
           const item=group[sym];
           if(!item||!item.candles||item.candles.length<450){PULSE.errors.push(PULSE_CLS_LABEL[cls]+" "+sym+" 快照缺失");continue;}
           const sim=pulseSimulate(item.candles,cls,sym,benchByCls[cls],720);
@@ -245,13 +263,13 @@ async function pulseLoad(){
           const chg24=ref?last/ref[4]-1:null;
           rows.push({cls,sym,last,chg24,scoreL:sim.scoreL,scoreS:sim.scoreS,
             regime:sim.regime,state:sim.openPos?(sim.openPos.side>0?"持倉多":"持倉空"):(sim.pending?"訊號待進場":"等待訊號"),
-            updated:item.updated||pulseSnap.updated,source:"快照"});
-          if(sim.openPos)open.push(Object.assign({},sim.openPos,{last,source:"快照"}));
+            updated:item.updated||pulseSnap.updated,source:cls==="metal"?"快照（期貨）":"快照"});
+          if(sim.openPos)open.push(Object.assign({},sim.openPos,{last,source:cls==="metal"?"快照（期貨）":"快照"}));
           closed.push(...sim.trades);
         }
       }
     }else{
-      PULSE.errors.push("股票/外匯/貴金屬快照尚未產生或載入失敗");
+      PULSE.errors.push("股票/外匯/銅快照尚未產生或載入失敗");
     }
     closed.sort((a,b)=>b.exitTime-a.exitTime);
     PULSE.rows=rows; PULSE.open=open.sort((a,b)=>b.entryTime-a.entryTime);
@@ -284,8 +302,8 @@ function pulseHoldText(entryTime){
 }
 function pulseSourceNote(){
   const parts=[];
-  if(PULSE.cryptoAt)parts.push("加密貨幣：OKX 公開 1H K 線瀏覽器即時計算（"+pulseFmtTime(PULSE.cryptoAt)+" 更新）");
-  if(PULSE.snapAt)parts.push("股票/外匯/貴金屬："+(PULSE.snapSource||"Yahoo 1H 快照")+"，快照時間 "+pulseFmtTime(PULSE.snapAt));
+  if(PULSE.cryptoAt)parts.push("加密貨幣與貴金屬（XAU/XAG/XPT/XPD 現貨指數永續）：OKX 公開 1H K 線瀏覽器即時計算（"+pulseFmtTime(PULSE.cryptoAt)+" 更新）");
+  if(PULSE.snapAt)parts.push("股票/外匯/銅（HG 期貨）："+(PULSE.snapSource||"Yahoo 1H 快照")+"，快照時間 "+pulseFmtTime(PULSE.snapAt));
   if(PULSE.errors.length)parts.push("⚠ "+PULSE.errors.slice(0,4).join("；")+(PULSE.errors.length>4?" 等":""));
   return parts.join("。")+(parts.length?"。":"");
 }

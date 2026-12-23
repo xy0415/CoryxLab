@@ -488,7 +488,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261223-1628</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261223-1645</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -572,7 +572,7 @@ function heroContent(s){
     s.liveIndex=String(PULSE.open.length);
     const top=PULSE.rows.slice().sort((a,b)=>Math.max(b.scoreL,b.scoreS)-Math.max(a.scoreL,a.scoreS))[0];
     return {label:"訊號持倉 · Signals · 四類資產",head:PULSE.loaded?(PULSE.open.length?`目前 ${PULSE.open.length} 筆理論持倉`:"目前無持倉，監控中"):"正在載入四類標的…",
-      desc:PULSE.loaded?`共監控 ${PULSE.rows.length} 個標的（加密/股票/外匯/貴金屬），最近已平倉 ${PULSE.closed.length} 筆。${top?`目前評分最高 ${top.sym}（多 ${top.scoreL} / 空 ${top.scoreS}）。`:""}`:"加密貨幣即時計算，股票/外匯/貴金屬讀取快照。",
+      desc:PULSE.loaded?`共監控 ${PULSE.rows.length} 個標的（加密/股票/外匯/貴金屬），最近已平倉 ${PULSE.closed.length} 筆。${top?`目前評分最高 ${top.sym}（多 ${top.scoreL} / 空 ${top.scoreS}）。`:""}`:"加密貨幣與貴金屬即時計算，股票/外匯/銅讀取快照。",
       pill:"理論模型",sub:"目前理論持倉筆數",
       legend:`<span><i style="background:#7c5cd6"></i>停利區</span><span><i style="background:#e5484d"></i>停損區</span><span><i style="background:#ffffff"></i>固定 1RR · 24h 上限</span>`};
   }
@@ -596,7 +596,7 @@ function miniIndicators(s){
       ["list","監控標的 Watchlist","加密/股票/外匯/貴金屬",PULSE.rows.length+" 個"],
       ["activity","最近已平倉 Recent Closed","近 30 天模擬窗",PULSE.closed.length+" 筆"],
       ["gauge","加密回測勝率 Win Rate","1H · 不扣成本","57.9%"]];
-    return `<h3>訊號狀態 · Signal Status</h3><div class="sub">加密即時 · 其餘快照 · 每 5 分鐘刷新</div>`+
+    return `<h3>訊號狀態 · Signal Status</h3><div class="sub">加密/貴金屬即時 · 股票/外匯/銅快照 · 每 5 分鐘刷新</div>`+
       rows.map(([ic,l,d,v])=>`<div class="mini-row"><span class="ic">${icon(ic)}</span>
         <span class="grow">${l}<small>${d}</small></span><span class="tag-pill">${v}</span></div>`).join("");
   }

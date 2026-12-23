@@ -4,7 +4,8 @@ Fetches OKX public candles (no API key), computes strategy indicator
 values, and writes snapshot.json. Output contains indicator values only:
 no account amounts, quantities, or strategy parameters/thresholds.
 Also fetches Yahoo Finance 1H candles for the Intraday Pulse symbols
-(stock / fx / metal / bench) into the "pulse" key of the same file, so
+(stock / fx / copper / bench; precious metals are fetched live in the
+browser from OKX spot-index perps) into the "pulse" key of the same file, so
 the hourly workflow only has to commit snapshot.json. Pulse fetching is
 fail-safe per symbol: a failed symbol keeps its previous snapshot entry,
 and a Yahoo outage never blocks the OKX part from being written.
@@ -213,7 +214,7 @@ def simulate_h1(h1):
 #   {"name": str, "candles": [[ts_ms, open, high, low, close, vol], ...],
 #    "last": latest price, "updated": epoch ms of that symbol's data}
 # Candles are closed bars only, oldest first, at most PULSE_MAX_CANDLES.
-PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時）"
+PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時；貴金屬 XAU/XAG/XPT/XPD 由網站即時抓 OKX 現貨指數永續，銅 HG 為 Yahoo HG=F 期貨快照）"
 PULSE_MAX_CANDLES = 1000
 PULSE_MIN_CANDLES = 100  # fewer than this counts as a failed fetch
 YAHOO_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -228,11 +229,11 @@ PULSE_CATEGORIES = [
     ("fx", [(s, s + "=X", s, 6) for s in (
         "EURUSD GBPUSD USDJPY AUDUSD USDCAD USDCHF NZDUSD EURGBP "
         "EURJPY GBPJPY AUDJPY CADJPY CHFJPY EURAUD").split()]),
-    ("metal", [("XAU", "GC=F", "黃金 XAU", 4),
-               ("XAG", "SI=F", "白銀 XAG", 4),
-               ("XPT", "PL=F", "鉑金 XPT", 4),
-               ("XPD", "PA=F", "鈀金 XPD", 4),
-               ("HG", "HG=F", "銅 HG", 4)]),
+    # Metals XAU/XAG/XPT/XPD are fetched live in the browser from OKX
+    # spot-index perps (XAU-USDT-SWAP etc.) to align with spot quotes;
+    # Yahoo spot symbols (XAUUSD=X etc.) return 404 on the chart API
+    # (tested 2026-12-23). Copper has no spot equivalent: futures snapshot.
+    ("metal", [("HG", "HG=F", "銅 HG", 4)]),
     ("bench", [("DXY", "DX-Y.NYB", "美元指數 DXY", 4)]),
 ]
 
