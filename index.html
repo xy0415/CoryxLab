@@ -489,7 +489,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   </div>
   <section class="panel" id="panel"></section>
   <section class="panel" id="backtestSection"></section>
-  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261226-0018</span></footer>
+  <footer>持倉、權益與紀錄為理論模型組合，依策略邏輯以公開行情模擬計算，非實際帳戶數據。<br>回測為歷史模擬結果，不代表未來績效。<br><span style="opacity:.55">CoryxLab v20261226-0046</span></footer>
 </div>
 <nav class="bottom-nav" id="bottomNav"></nav>
 
@@ -511,11 +511,11 @@ const STRATS = {
     period:"2020-01 – 2026-12",kpis:[["年化報酬 CAGR","22.6%"],["Sharpe 比率","1.58"],["最大回撤","-12.1%"],["回測總報酬","+313.7%"]],
     stats:[["回測交易筆數","935 筆"],["勝率","45.6%"],["獲利因子 PF","1.51"],["平均持倉","約 34 小時"],["平均每筆","+0.18R"],["回測期間","2020-01 – 2026-12"]],
     concept:"小時級趨勢突破策略。先確認大方向的趨勢，再等價格突破短期波動區間時進場；出場採固定盈虧比，倉位依趨勢強度分級，並設有持倉時間上限。"},
-  pulse:{id:"pulse",name:"波段脈衝",en:"Swing Pulse 2RR",tag:"1H 中波段 · 極值機率 · 固定 2RR",icon:"activity",color:"#7c5cd6",
+  pulse:{id:"pulse",name:"波段脈衝",en:"Swing Pulse 3RR",tag:"1H 中波段 · 趨勢過濾 · 固定 3RR",icon:"activity",color:"#7c5cd6",
     liveIndex:"0",liveChange:"+0.0%",position:"載入中",positionPct:"0 筆",status:"運行中",updated:"2026-12-26",nextCheck:"每小時訊號判定",
-    period:"近 2 年 · 200 標的",kpis:[["整體回測勝率","29.7%"],["監控標的","200"],["目前持倉","—"],["平均每筆","-0.29R"]],
-    stats:[["盈虧比","固定 2RR"],["停損","訊號 K 棒針尖"],["標的類別","美股 / 加密 / 貴金屬商品"],["回測期間","近 2 年 · 1H"]],
-    concept:"波段極值逆勢策略，以 1 小時 K 線、中波段靈敏度追蹤暫定波段高低點。模型估計極值成為最終波段點的機率，達高信心門檻時收盤逆勢進場；停損放訊號 K 棒針尖，停利為停損距離兩倍，無持有上限，同一波段只進一次。"}
+    period:"近 2 年 · 200 標的",kpis:[["整體回測勝率","31.0%"],["監控標的","200"],["目前持倉","—"],["平均每筆","+0.21R"]],
+    stats:[["盈虧比","固定 3RR"],["停損","針尖外留緩衝"],["標的類別","美股 / 加密 / 貴金屬商品"],["回測期間","近 2 年 · 1H"]],
+    concept:"波段極值逆勢策略，以 1 小時 K 線、中波段靈敏度追蹤暫定波段高低點。模型估計極值成為最終波段點的機率，達高信心門檻且方向與中期趨勢一致時收盤逆勢進場（上升趨勢只抄波段低點、下降趨勢只摸波段高點）；停損放訊號 K 棒針尖外並留波動緩衝，停利為停損距離三倍，無持有上限，同一波段只進一次。"}
 };
 const TABS=[["overview","總覽","dashboard"],["backtest","回測","chart"],["position","持倉","crosshair"],["records","紀錄","list"],["about","策略說明","book"]];
 const PULSE_TABS=[["overview","總覽","dashboard"],["signals","訊號持倉","crosshair"],["watchlist","標的收藏","list"],["backtest","回測","chart"],["records","紀錄","list"],["about","策略說明","book"]];
@@ -575,7 +575,7 @@ function heroContent(s){
     return {label:"訊號持倉 · Signals · 三類資產",head:PULSE.loaded?(PULSE.open.length?`目前 ${PULSE.open.length} 筆理論持倉`:"目前無持倉，監控中"):"正在載入 200 個標的…",
       desc:PULSE.loaded?`共監控 ${PULSE.rows.length} 個標的（美股/加密/貴金屬商品），最近已平倉 ${PULSE.closed.length} 筆。${top?`目前極值機率最高 ${top.sym}（${(top.extProb*100).toFixed(0)}%）。`:""}`:"加密貨幣與貴金屬/商品即時計算，美股讀取快照。",
       pill:"理論模型",sub:"目前理論持倉筆數",
-      legend:`<span><i style="background:#7c5cd6"></i>停利區</span><span><i style="background:#e5484d"></i>停損區</span><span><i style="background:#ffffff"></i>固定 2RR · 針尖停損</span>`};
+      legend:`<span><i style="background:#7c5cd6"></i>停利區</span><span><i style="background:#e5484d"></i>停損區</span><span><i style="background:#ffffff"></i>固定 3RR · 緩衝停損</span>`};
   }
   if(s.id==="er"){const d=IND.er_ind;
     const dir=d.ens===1?"三票全多":d.ens===-1?"三票全空":"方向分歧";
@@ -596,7 +596,7 @@ function miniIndicators(s){
     const rows=[["crosshair","目前持倉 Open Positions","理論模型開單中",PULSE.open.length+" 筆"],
       ["list","監控標的 Watchlist","美股/加密/貴金屬商品",PULSE.rows.length+" 個"],
       ["activity","最近已平倉 Recent Closed","近端模擬窗",PULSE.closed.length+" 筆"],
-      ["gauge","整體回測勝率 Win Rate","1H · 含成本","29.7%"]];
+      ["gauge","整體回測勝率 Win Rate","1H · 含成本","31.0%"]];
     return `<h3>訊號狀態 · Signal Status</h3><div class="sub">加密/貴金屬商品即時 · 美股快照 · 每 5 分鐘刷新</div>`+
       rows.map(([ic,l,d,v])=>`<div class="mini-row"><span class="ic">${icon(ic)}</span>
         <span class="grow">${l}<small>${d}</small></span><span class="tag-pill">${v}</span></div>`).join("");
@@ -639,7 +639,7 @@ function sidePanel(s){
     <div class="pos-card">
       <div class="kicker"><span>理論持倉 · Model Position</span><span>${s.updated}</span></div>
       <div class="pos-title">${s.id==="pulse"?(PULSE.loaded?(PULSE.open.length?PULSE.open.map(p=>p.sym+(p.side>0?" 多":" 空")).join("、"):"無持倉，監控中"):"載入中…"):s.position}</div>
-      <p>${s.id==="er"?"倉位依方向值、趨勢品質與波動率決定，差距達門檻才調倉。":s.id==="pulse"?"極值機率達高信心門檻逆勢進場，針尖停損，固定 2RR。":"進場需突破、趨勢方向與動量條件同時成立，出場採固定盈虧比。"}</p>
+      <p>${s.id==="er"?"倉位依方向值、趨勢品質與波動率決定，差距達門檻才調倉。":s.id==="pulse"?"極值機率達高信心門檻且順中期趨勢逆勢進場，緩衝停損，固定 3RR。":"進場需突破、趨勢方向與動量條件同時成立，出場採固定盈虧比。"}</p>
       <div class="pos-actions">
         <button class="dark-btn" onclick="selectTab('${s.id==="pulse"?"signals":"position"}')">持倉詳情</button>
         <button class="ghost-btn" onclick="selectTab('records')">紀錄（${rec.length}）</button>
