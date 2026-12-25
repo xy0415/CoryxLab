@@ -3,9 +3,9 @@
 Fetches OKX public candles (no API key), computes strategy indicator
 values, and writes snapshot.json. Output contains indicator values only:
 no account amounts, quantities, or strategy parameters/thresholds.
-Also fetches Yahoo Finance 1H candles for the Intraday Pulse symbols
-(stock / fx / copper / bench; precious metals are fetched live in the
-browser from OKX spot-index perps) into the "pulse" key of the same file, so
+Also fetches Yahoo Finance 1H candles for the Swing Pulse US stocks
+(crypto and metals/commodities are fetched live in the browser from OKX)
+into the "pulse" key of the same file, so
 the hourly workflow only has to commit snapshot.json. Pulse fetching is
 fail-safe per symbol: a failed symbol keeps its previous snapshot entry,
 and a Yahoo outage never blocks the OKX part from being written.
@@ -104,7 +104,7 @@ def main():
         "model": {"er": simulate_er(daily), "h1": simulate_h1(h1)},
         "pulse": pulse,
     }
-    # Compact separators: pulse holds ~45k candles, indenting would
+    # Compact separators: pulse holds ~50k candles, indenting would
     # multiply the file size several times over.
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
@@ -209,33 +209,25 @@ def simulate_h1(h1):
     return {"position": open_pos, "equity_index": round(equity, 2),
             "records": records, "since": "2026-12-17 18:00"}
 
-# ---- Intraday Pulse: Yahoo Finance 1H candles (stock / fx / metal) ----
-# Website contract: pulse.symbols.<category>.<key> =
+# ---- Swing Pulse: Yahoo Finance 1H candles (100 US stocks) ----
+# Crypto and metals/commodities are fetched live in the browser from OKX.
+# Website contract: pulse.symbols.stock.<key> =
 #   {"name": str, "candles": [[ts_ms, open, high, low, close, vol], ...],
 #    "last": latest price, "updated": epoch ms of that symbol's data}
 # Candles are closed bars only, oldest first, at most PULSE_MAX_CANDLES.
-PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時；貴金屬 XAU/XAG/XPT/XPD 由網站即時抓 OKX 現貨指數永續，銅 HG 為 Yahoo HG=F 期貨快照）"
-PULSE_MAX_CANDLES = 700  # verified: open positions identical vs 1000, smaller download
-PULSE_MIN_CANDLES = 100  # fewer than this counts as a failed fetch
+PULSE_SOURCE = "Yahoo Finance 1H 快照（GitHub Actions 每小時更新，免費排程可能延遲數小時；加密貨幣與貴金屬/商品由網站即時抓 OKX）"
+PULSE_MAX_CANDLES = 500  # 260 warmup + simulation window; keeps snapshot ~2MB
+PULSE_MIN_CANDLES = 450  # fewer than this counts as a failed fetch
 YAHOO_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                            "AppleWebKit/537.36 (KHTML, like Gecko) "
                            "Chrome/124.0.0.0 Safari/537.36",
             "Accept": "application/json"}
 # (key, Yahoo symbol, display name, price decimals)
 PULSE_CATEGORIES = [
-    ("stock", [(s, s, s, 4) for s in (
-        "SPY QQQ DIA IWM NVDA TSLA AAPL MSFT AMZN META GOOGL AMD AVGO "
-        "COST NFLX PLTR COIN MSTR MU CRM ORCL JPM V MA UNH").split()]),
-    ("fx", [(s, s + "=X", s, 6) for s in (
-        "EURUSD GBPUSD USDJPY AUDUSD USDCAD USDCHF NZDUSD EURGBP "
-        "EURJPY GBPJPY AUDJPY CADJPY CHFJPY EURAUD").split()]),
-    # Metals XAU/XAG/XPT/XPD are fetched live in the browser from OKX
-    # spot-index perps (XAU-USDT-SWAP etc.) to align with spot quotes;
-    # Yahoo spot symbols (XAUUSD=X etc.) return 404 on the chart API
-    # (tested 2026-12-23). Copper has no spot equivalent: futures snapshot.
-    ("metal", [("HG", "HG=F", "銅 HG", 4)]),
-    ("bench", [("DXY", "DX-Y.NYB", "美元指數 DXY", 4)]),
+    ("stock", [(s, s, s, 2) for s in (
+        "SPY QQQ DIA IWM NVDA TSLA AAPL MSFT AMZN META GOOGL GOOG AMD AVGO COST NFLX PLTR COIN MSTR MU CRM ORCL JPM V MA UNH BRK-B LLY WMT XOM PG JNJ HD ABBV BAC CVX KO PEP MRK ADBE CSCO ACN MCD ABT DHR LIN TMO WFC DIS VZ CMCSA PFE NKE INTC QCOM TXN AMGN HON IBM GE CAT BA GS MS BLK SCHW AXP C SPGI BKNG ADI LRCX KLAC AMAT PANW CRWD SNPS CDNS MELI SHOP UBER ABNB DASH RBLX HOOD APP ARM SMCI MRVL ANET DELL WDC STX MPWR TTD ZS DDOG NET MDB SNOW").split()]),
 ]
+
 
 def empty_pulse():
     return {"updated": 0, "source": PULSE_SOURCE,
