@@ -21,7 +21,7 @@ const PULSE_MU = [1.9561,1.7759,0.6010,0.2608,0.8322,0.3627,-0.1043,0.2642,0.189
 const PULSE_SD = [1.9660,1.1379,0.1028,0.4391,0.2584,0.2214,0.5701,0.4409,0.3919,0.2127,1.2742,0.4645,0.7360,2.2833,0.6344,0.1158,0.7843,1.1975,0.4386,0.0579];
 const PULSE_W = [0.0017,0.2609,-0.0255,-0.0056,0.2610,-0.0154,0.1844,0.0152,0.1118,0.0359,-0.2044,0.0459,0.3719,0.0041,0.0095,0.1421,-0.1506,-0.0018,0.1543,-0.0834];
 const PULSE_BIAS = -0.1819;
-const PULSE_BACKTEST = {"rows": [{"label": "美股", "symbols": 100, "n": 1769, "win": 0.3188, "tp_rate": 0.3194, "avg_r": -0.1633, "pf": 0.802, "hold_h_med": 24.0, "note": "Yahoo 1H 近 2 年"}, {"label": "加密貨幣", "symbols": 94, "n": 5149, "win": 0.2902, "tp_rate": 0.2903, "avg_r": -0.3337, "pf": 0.621, "hold_h_med": 2.0, "note": "OKX 永續 1H 近 2 年"}, {"label": "貴金屬/商品", "symbols": 6, "n": 331, "win": 0.284, "tp_rate": 0.284, "avg_r": -0.2201, "pf": 0.716, "hold_h_med": 1.0, "note": "OKX 永續 1H 近 2 年"}, {"label": "整體", "symbols": 200, "n": 7249, "win": 0.2969, "tp_rate": 0.2971, "avg_r": -0.287, "pf": 0.667, "hold_h_med": 3.0, "note": "三類合計"}], "note": "規則：1H 中波段暫定極值機率達高信心門檻時收盤逆勢進場，停損放訊號 K 棒針尖，停利 2RR，無持有上限，同一波段只進一次。成本：加密往返 0.14%、美股 0.04%、貴金屬/商品 0.012%（占價格比例，換算為 R 扣除）。整體勝率 29.7%，低於 2RR 損益兩平所需的 33.3%，平均每筆 -0.287R，三類皆為負期望值；停損距離貼近針尖，中位持有僅 3 小時，多數交易在極值被小幅越過時停損。回測為歷史模擬，不代表未來績效；此規則目前不具備正期望值證據。"};
+const PULSE_BACKTEST = {"rows": [{"label": "美股", "symbols": 100, "n": 175, "win": 0.3657, "tp_rate": 0.3657, "avg_r": 0.417, "pf": 1.583, "hold_h_med": 217, "note": "Yahoo 1H 近 2 年"}, {"label": "加密貨幣", "symbols": 94, "n": 175, "win": 0.2457, "tp_rate": 0.2457, "avg_r": -0.044, "pf": 0.943, "hold_h_med": 108, "note": "OKX 永續 1H 近 2 年"}, {"label": "貴金屬/商品", "symbols": 6, "n": 27, "win": 0.3704, "tp_rate": 0.3704, "avg_r": 0.464, "pf": 1.726, "hold_h_med": 8, "note": "OKX 永續 1H 近 2 年"}, {"label": "整體", "symbols": 200, "n": 377, "win": 0.3103, "tp_rate": 0.3103, "avg_r": 0.206, "pf": 1.28, "hold_h_med": 146, "note": "三類合計"}], "note": "規則：1H 中波段暫定極值機率達高信心門檻、且方向與中期趨勢一致時收盤逆勢進場（上升趨勢只抄波段低點、下降趨勢只摸波段高點），停損放訊號 K 棒針尖外並留波動緩衝，停利 3RR，無持有上限，同一波段只進一次。成本：加密往返 0.14%、美股 0.04%、貴金屬/商品 0.012%（占價格比例，換算為 R 扣除）。搜尋期（2026-06-26 前）242 筆 PF 1.24，測試期 135 筆 PF 1.35；加密貨幣單獨 PF 0.94，獲利主要來自美股與貴金屬/商品。回測為歷史模擬，不代表未來績效。"};
 
 /* ---------- 引擎（與 Python engine.py 對照） ---------- */
 function pulseEma(a,n){const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k));}
@@ -103,11 +103,12 @@ function pulseProbabilities(candles){
     return 1/(1+Math.exp(-Math.max(-30,Math.min(30,z))));
   }
   const probH=c.map((_,i)=>prob(1,i)),probL=c.map((_,i)=>prob(-1,i));
-  return {t,o,h,l,c,atr,probH,probL};
+  const ema100=[];{const k=2/101;let e=c[0];for(let i=0;i<c.length;i++){e=i===0?c[0]:c[i]*k+e*(1-k);ema100.push(e);}}
+  return {t,o,h,l,c,atr,probH,probL,ema100};
 }
 function pulseSimulate(candles,cls,sym){
   const d=pulseProbabilities(candles);
-  const {t,o,h,l,c,atr,probH,probL}=d;
+  const {t,o,h,l,c,atr,probH,probL,ema100}=d;
   const n=c.length,trades=[];
   let trend=0,extI=-1,extP=NaN,extProb=0,extAtr=NaN;
   let hiI=-1,loI=-1,hiP=NaN,loP=NaN,enteredLeg=false,pos=null;
@@ -151,11 +152,14 @@ function pulseSimulate(candles,cls,sym){
       }
     }
     if(newExt&&trend!==0&&!pos&&!enteredLeg&&extProb>PULSE_PROB_THR){
-      const side=-trend,entry=c[i],sl=extP,dist=Math.abs(entry-sl);
-      if(dist>0){
+      const side=-trend,entry=c[i];
+      if((side>0&&entry>ema100[i])||(side<0&&entry<ema100[i])){
+        const sl=extP-side*1.25*extAtr,dist=Math.abs(entry-sl);
+        if(dist>0){
         pos={sym,cls,side,entryI:i,entryTime:t[i],entry,sl,
-             tp:entry+side*2*dist,dist,prob:extProb};
+             tp:entry+side*3*dist,dist,prob:extProb};
         enteredLeg=true;
+        }
       }
     }
   }
