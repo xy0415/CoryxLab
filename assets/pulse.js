@@ -202,9 +202,10 @@ function pulseHydrateCache(){
   }catch(e){/* ignore */}
 }
 async function pulseFetchOKX(sym){
-  // 3 pages x 300 = ~899 closed bars: 260 warmup + simulation window.
+  // 2 pages x 300 = ~599 closed bars: 260 warmup + simulation window.
+  // (3 pages x 100 symbols burst-tripped OKX rate limits in the browser.)
   let rows=[],after=null;
-  for(let pg=0;pg<3;pg++){
+  for(let pg=0;pg<2;pg++){
     let url=`https://www.okx.com/api/v5/market/history-candles?instId=${sym}-USDT-SWAP&bar=1H&limit=300`;
     if(after)url+=`&after=${after}`;
     const r=await fetch(url);
@@ -218,11 +219,13 @@ async function pulseFetchOKX(sym){
     .map(x=>[+x[0],+x[1],+x[2],+x[3],+x[4],+x[5]]);
 }
 async function pulseFetchOKXRetry(sym){
-  try{return await pulseFetchOKX(sym);}
-  catch(e){
-    await new Promise(r=>setTimeout(r,900));
-    return pulseFetchOKX(sym);
+  let lastErr;
+  for(const wait of [0,1500,3500,7000]){
+    if(wait)await new Promise(r=>setTimeout(r,wait));
+    try{return await pulseFetchOKX(sym);}
+    catch(e){lastErr=e;}
   }
+  throw lastErr;
 }
 async function pulsePool(items,limit,fn){
   const out=new Array(items.length);let idx=0;
@@ -240,7 +243,7 @@ function pulseRow(cls,sym,sim,last,chg24,updated,source){
 async function pulseLoadLive(){
   const errors=[];
   const [res,tickers]=await Promise.all([
-    pulsePool(PULSE_LIVE,12,async sym=>({sym,candles:await pulseFetchOKXRetry(sym)})),
+    pulsePool(PULSE_LIVE,5,async sym=>({sym,candles:await pulseFetchOKXRetry(sym)})),
     fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP")
       .then(r=>r.json()).catch(()=>null)
   ]);
