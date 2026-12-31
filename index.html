@@ -1170,17 +1170,25 @@ applyTheme(saved); renderNav(); renderMain();
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const sd=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
 function emaSeries(a,n){const k=2/(n+1);let e=a[0];return a.map(v=>e=v*k+e*(1-k));}
+let liveApplied=false,liveLoading=false,snapshotAt=null;
 async function fetchOKX(bar,pages){
   let rows=[],after=null;
   for(let i=0;i<pages;i++){
     let url=`https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=${bar}&limit=300`;
     if(after)url+=`&after=${after}`;
-    const r=await fetch(url); if(!r.ok)throw new Error(r.status);
-    const data=(await r.json()).data; if(!data||!data.length)break;
-    rows=rows.concat(data); after=data[data.length-1][0];
+    const r=await fetch(url,{signal:AbortSignal.timeout(15000)}); if(!r.ok)throw new Error(r.status);
+    const payload=await r.json();
+    if(payload.code!=="0"||!Array.isArray(payload.data)||!payload.data.length)throw new Error("OKX K線回傳不完整");
+    const data=payload.data,next=data[data.length-1][0];
+    if(after!==null&&!(Number(next)<Number(after)))throw new Error("OKX 分頁重複");
+    rows=rows.concat(data); after=next;
   }
-  return rows.filter(x=>x[8]==="1").reverse()
-    .map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));
+  const step=bar==="1D"?86400000:3600000, now=Date.now();
+  const parsed=rows.filter(x=>x[8]==="1").map(x=>({t:+x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));
+  if(parsed.some(x=>!Object.values(x).every(Number.isFinite)||!Number.isSafeInteger(x.t)||x.t+step>now||x.l<=0||x.h<Math.max(x.o,x.c,x.l)||x.l>Math.min(x.o,x.c)))throw new Error("OKX K線無效");
+  const candles=[...new Map(parsed.map(x=>[x.t,x])).values()].sort((a,b)=>a.t-b.t);
+  if(!candles.length||now-(candles.at(-1).t+step)>=step+300000||candles.some((x,i)=>i&&x.t-candles[i-1].t!==step))throw new Error("OKX K線過舊或有缺口");
+  return candles;
 }
 
 function simulateER(daily){
@@ -1190,6 +1198,7 @@ function simulateER(daily){
   const rvAt=i=>{const r=[];for(let j=i-44;j<=i;j++)r.push(dc[j]/dc[j-1]-1);return sd(r)*Math.sqrt(365);};
   let pos=0,equity=100;const records=[];
   const startI=dates.findIndex(d=>d>="2026-12-16");
+  if(startI<60||dates[startI]!=="2026-12-16")throw new Error("日線策略起始及暖機資料不足");
   for(let i=startI;i<dc.length;i++){
     if(i>startI)equity*=1+pos*(dc[i]/dc[i-1]-1);
     const moms=[14,30,60].map(n=>dc[i]/dc[i-n]-1);
@@ -1206,6 +1215,8 @@ function simulateER(daily){
 }
 function simulateH1(h1){
   const start=Date.UTC(2026,11,17,10,0)/1000;
+  const first=h1.findIndex(x=>x.t/1000>=start);
+  if(first<960||h1[first].t/1000!==start)throw new Error("1H策略起始及暖機資料不足");
   const c=h1.map(x=>x.c),o=h1.map(x=>x.o),hi=h1.map(x=>x.h),lo=h1.map(x=>x.l),ts=h1.map(x=>x.t/1000);
   const ef=emaSeries(c,240),es=emaSeries(c,960);
   const tr=h1.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1]),Math.abs(x.l-c[i-1])):x.h-x.l);
@@ -1272,9 +1283,12 @@ function applyModel(model){
 }
 
 async function loadLive(){
+  if(liveLoading)return;
+  liveLoading=true;
   try{
-    const daily=await fetchOKX("1D",1);
-    const h1=await fetchOKX("1H",5);
+    const days=Math.max(1,Math.ceil((Date.now()-Date.UTC(2026,11,16))/86400000));
+    const daily=await fetchOKX("1D",Math.max(1,Math.ceil((days+135)/300)));
+    const h1=await fetchOKX("1H",Math.max(5,Math.ceil((days*24+1000)/300)));
     // 日線策略指標（與快照腳本相同算法）
     const dc=daily.map(x=>x.c), last=dc[dc.length-1];
     const moms=[14,30,60].map(n=>last/dc[dc.length-1-n]-1);
@@ -1283,7 +1297,7 @@ async function loadLive(){
     const rvAt=i=>{const r=[];for(let j=i-44;j<=i;j++)r.push(dc[j]/dc[j-1]-1);return sd(r)*Math.sqrt(365);};
     const er=erAt(dc.length-1), rv=rvAt(dc.length-1);
     const base=ens>=0?ens:ens*0.5, quality=er<0.20?0.5:1, sizing=Math.min(0.25/rv,1.25);
-    IND.er_ind={price:last,votes,moms,ens,er,rv,target:base*quality*sizing,
+    const nextER={price:last,votes,moms,ens,er,rv,target:base*quality*sizing,
       er_series:Array.from({length:90},(_,i)=>+erAt(dc.length-90+i).toFixed(3)),
       rv_series:Array.from({length:90},(_,i)=>+rvAt(dc.length-90+i).toFixed(3))};
     // 1H 策略指標
@@ -1298,25 +1312,32 @@ async function loadLive(){
     const pdiS=wilder(upm,14).map((v,i)=>100*v/atrS[i]), mdiS=wilder(dnm,14).map((v,i)=>100*v/atrS[i]);
     const dx=pdiS.map((v,i)=>100*Math.abs(v-mdiS[i])/(v+mdiS[i]||1));
     const adxS=wilder(dx,14);
-    IND.h1_ind={price:lc,pctb,ef_dist:lc/ef[ef.length-1]-1,es_dist:lc/es[es.length-1]-1,
+    const nextH1={price:lc,pctb,ef_dist:lc/ef[ef.length-1]-1,es_dist:lc/es[es.length-1]-1,
       roc:lc/c[c.length-13]-1,atr_pct:atrS[atrS.length-1]/lc,
       adx:adxS[adxS.length-1],pdi:pdiS[pdiS.length-1],mdi:mdiS[mdiS.length-1],
       adx_series:adxS.slice(-168).filter((_,i)=>i%4===0).map(v=>+v.toFixed(1))};
-    applyModel({er:simulateER(daily),h1:simulateH1(h1)});
+    const nextModel={er:simulateER(daily),h1:simulateH1(h1)};
+    if(!Number.isFinite(nextModel.er.equity_index)||!Number.isFinite(nextModel.h1.equity_index)||!Number.isFinite(er)||!Number.isFinite(rv)||!Number.isFinite(adxS.at(-1)))throw new Error("策略運算資料無效");
+    IND.er_ind=nextER; IND.h1_ind=nextH1;
+    applyModel(nextModel); liveApplied=true;
     const now=new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"});
     document.getElementById("livePill").textContent="BTC "+Math.round(lc).toLocaleString();
     document.getElementById("liveStatus").textContent=
-      `● OKX 即時計算：BTC ${Math.round(lc).toLocaleString()} · 效率比 ${er.toFixed(3)} · ADX ${adxS[adxS.length-1].toFixed(1)} · 更新於 ${now}，每 5 分鐘自動刷新`;
+      `● OKX 即時計算：BTC ${Math.round(lc).toLocaleString()} · 效率比 ${er.toFixed(3)} · ADX ${adxS[adxS.length-1].toFixed(1)} · 已收1H K線 · 更新於 ${now}，每 5 分鐘自動刷新`;
     renderMain();
   }catch(e){
-    document.getElementById("liveStatus").textContent="OKX 即時連接失敗，指標顯示最近一次快照值。";
-  }
+    document.getElementById("liveStatus").textContent="OKX 更新失敗或歷史不完整；"+(liveApplied?"保留上次成功資料。":snapshotAt?"顯示快照："+snapshotAt:"顯示內建歷史示意，尚未取得有效快照。");
+  }finally{liveLoading=false}
 }
 
 async function loadSnapshot(){
   try{
-    const r=await fetch("snapshot.json"); if(!r.ok)throw 0;
+    const r=await fetch("snapshot.json",{cache:"no-store",signal:AbortSignal.timeout(10000)}); if(!r.ok)throw 0;
     const d=await r.json();
+    if(liveApplied)return;
+    if(!Number.isFinite(Date.parse(d.updated_at))||!Number.isFinite(d.model?.er?.equity_index)||!Number.isFinite(d.model?.h1?.equity_index))throw new Error("快照格式無效");
+    snapshotAt=new Date(d.updated_at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"});
+    document.getElementById("liveStatus").textContent="最新可讀快照："+snapshotAt+"（此時非即時行情）";
     IND.er_ind=d.er_ind; IND.h1_ind=d.h1_ind; window.MODEL=d.model;
     const upd=d.updated_at.slice(0,10);
     STRATS.er.liveIndex=d.model.er.equity_index.toFixed(1);
@@ -1331,8 +1352,7 @@ async function loadSnapshot(){
     renderNav(); renderMain();
   }catch(e){/* 本地預覽無 snapshot.json 時使用內建快照 */}
 }
-loadSnapshot();
-loadLive();
+loadSnapshot().finally(loadLive);
 // Prefetch Swing Pulse data while idle so its tab opens instantly.
 if(window.requestIdleCallback)requestIdleCallback(()=>pulseLoad(),{timeout:4000});
 else setTimeout(()=>pulseLoad(),2000);
