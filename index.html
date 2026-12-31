@@ -492,7 +492,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-
   <div class="subhead">
     <div><div class="date" id="dateLine"></div><h1 id="title"></h1></div>
     <div class="sub-actions">
-      <span class="status-pill"><span class="dot"></span>理論模型運行中 · 即時計算</span>
+      <span class="status-pill"><span class="dot"></span>理論模型 · 公開行情</span>
       <div class="toggle strat-switch" id="stratSwitch"></div>
     </div>
   </div>
@@ -643,7 +643,7 @@ function miniIndicators(s){
       ["crosshair","突破位置 %B","1 突破上軌、0 跌破下軌",IND.h1_ind.pctb.toFixed(2)],
       ["activity","短期動量 ROC","最近數小時漲跌幅",(IND.h1_ind.roc*100).toFixed(2)+"%"],
       ["wind","波動幅度 ATR","決定停損距離",(IND.h1_ind.atr_pct*100).toFixed(2)+"%"]];
-  return `<h3>開單指標 · Order Indicators</h3><div class="sub">OKX 即時計算 · 每 5 分鐘刷新</div>`+
+  return `<h3>開單指標 · Order Indicators</h3><div class="sub">OKX 已收K線 · 每 5 分鐘嘗試更新</div>`+
     rows.map(([ic,l,d,v])=>`<div class="mini-row"><span class="ic">${icon(ic)}</span>
       <span class="grow">${l}<small>${d}</small></span><span class="tag-pill">${v}</span></div>`).join("");
 }
@@ -1178,6 +1178,7 @@ async function fetchOKX(bar,pages){
     if(after)url+=`&after=${after}`;
     const r=await fetch(url,{signal:AbortSignal.timeout(15000)}); if(!r.ok)throw new Error(r.status);
     const payload=await r.json();
+    if(payload.code==="50011")throw new Error("OKX 請求限速");
     if(payload.code!=="0"||!Array.isArray(payload.data)||!payload.data.length)throw new Error("OKX K線回傳不完整");
     const data=payload.data,next=data[data.length-1][0];
     if(after!==null&&!(Number(next)<Number(after)))throw new Error("OKX 分頁重複");
@@ -1326,7 +1327,7 @@ async function loadLive(){
       `● OKX 即時計算：BTC ${Math.round(lc).toLocaleString()} · 效率比 ${er.toFixed(3)} · ADX ${adxS[adxS.length-1].toFixed(1)} · 已收1H K線 · 更新於 ${now}，每 5 分鐘自動刷新`;
     renderMain();
   }catch(e){
-    document.getElementById("liveStatus").textContent="OKX 更新失敗或歷史不完整；"+(liveApplied?"保留上次成功資料。":snapshotAt?"顯示快照："+snapshotAt:"顯示內建歷史示意，尚未取得有效快照。");
+    document.getElementById("liveStatus").textContent=(e.message==="OKX 請求限速"?"OKX 請求限速；":"OKX 更新失敗或歷史不完整；")+(liveApplied?"保留上次成功資料。":snapshotAt?"顯示快照："+snapshotAt:"顯示內建歷史示意，尚未取得有效快照。");
   }finally{liveLoading=false}
 }
 
@@ -1337,6 +1338,7 @@ async function loadSnapshot(){
     if(liveApplied)return;
     if(!Number.isFinite(Date.parse(d.updated_at))||!Number.isFinite(d.model?.er?.equity_index)||!Number.isFinite(d.model?.h1?.equity_index))throw new Error("快照格式無效");
     snapshotAt=new Date(d.updated_at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"});
+    if(Number.isFinite(d.h1_ind?.price))document.getElementById("livePill").textContent="BTC "+Math.round(d.h1_ind.price).toLocaleString()+"（快照）";
     document.getElementById("liveStatus").textContent="最新可讀快照："+snapshotAt+"（此時非即時行情）";
     IND.er_ind=d.er_ind; IND.h1_ind=d.h1_ind; window.MODEL=d.model;
     const upd=d.updated_at.slice(0,10);
